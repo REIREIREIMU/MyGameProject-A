@@ -141,7 +141,7 @@
     <ClInclude Include="targetver.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Main.cpp" />
+    <ClCompile Include="MyGameProject-A.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="MyGameProject-A.rc" />

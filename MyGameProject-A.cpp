@@ -6,7 +6,7 @@
 #pragma comment(lib, "d3d11.lib") //DirectX11のライブラリをリンク
 
 //#define MAX_LOADSTRING 100
-
+// 
 //グローバル変数:
 HWND g_hWnd = nullptr;                      //ウィンドウハンドル
 ID3D11Device* g_Device = nullptr;           //デバイス（GPU操作用）
