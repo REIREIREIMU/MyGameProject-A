@@ -5,9 +5,21 @@
 #include <d3d11.h>
 #include <d3dcompiler.h>                //HLSLコンパイル用
 #pragma comment(lib, "d3d11.lib")       //DirectX11のライブラリをリンク
-#pragma comment(lib, "d3dcompiler.lib") // HLSLコンパイラ用ライブラリ
+#pragma comment(lib, "d3dcompiler.lib") //HLSLコンパイラ用ライブラリ
+
+#include<DirectXMath.h>                 //DirectXMath(数学ライブラリ)を使用できるようにする
+
+using namespace DirectX;
 
 //#define MAX_LOADSTRING 100
+
+
+//定数バッファに送る行列構造体
+struct ConstantBuffer
+{
+    XMMATRIX worldViewProj;
+};
+
 
 //グローバル変数:
 HWND g_hWnd = nullptr;                      //ウィンドウハンドル
@@ -16,21 +28,23 @@ ID3D11DeviceContext* g_Context = nullptr;   //デバイスコンテキスト（�
 IDXGISwapChain* g_SwapChain = nullptr;      //スワップチェイン（画面の裏表）
 ID3D11RenderTargetView* g_RTV = nullptr;    //描画先（バックバッファ）
 
+ID3D11Buffer* g_ConstantBuffer = nullptr;
+float g_Angle = 0.0f;   //回転角度
 
 //頂点バッファなど（描画に使うもの）
-ID3D11Buffer* g_VertexBuffer = nullptr;
-ID3D11InputLayout* g_InputLayout = nullptr;
-ID3D11VertexShader* g_VertexShader = nullptr;
-ID3D11PixelShader* g_PixelShader = nullptr;
+ID3D11Buffer* g_VertexBuffer = nullptr;         //頂点バッファ（頂点データを保持）
+ID3D11InputLayout* g_InputLayout = nullptr;     //入力レイアウト（頂点データの構造をGPUに伝える）
+ID3D11VertexShader* g_VertexShader = nullptr;   //頂点シェーダー
+ID3D11PixelShader* g_PixelShader = nullptr;     //ピクセルシェーダー
 
 
-// *= 頂点構造体 =* //
-//頂点データのフォーマットを定義する（位置と色）
+//頂点構造体
 struct Vertex
 {
     float x, y, z;      //頂点の位置(3D座標)
     float R, G, B, A;   //頂点の色（RGBカラー / A透明度）
 };
+
 
 //ウィンドウプロシージャ（メッセージ処理関数）　ここは元からあった物を参照
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
@@ -38,7 +52,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
     switch (message)
     {
     case WM_DESTROY:
-        PostQuitMessage(0);
+        PostQuitMessage(0);  //アプリ終了要求
         break;
     }
     return DefWindowProc(hWnd, message, wParam, lParam);
@@ -48,7 +62,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 //DirectX 11 の初期化
 bool InitD3D(HWND hWnd)
 {
-    DXGI_SWAP_CHAIN_DESC sd = {};
+    DXGI_SWAP_CHAIN_DESC sd = {};                      //スワップチェイン設定構造体を初期化
     sd.BufferCount = 1;                                //バッファ数（通常1）
     sd.BufferDesc.Width = 1080;                        //画面幅
     sd.BufferDesc.Height = 720;                        //画面高さ
@@ -60,13 +74,17 @@ bool InitD3D(HWND hWnd)
 
     //デバイス・スワップチェイン作成
     HRESULT hr = D3D11CreateDeviceAndSwapChain(
-        nullptr,                                        //アダプタ（nullptr＝既定）
-        D3D_DRIVER_TYPE_HARDWARE,                       //GPUを使う
-        nullptr,                                        //ソフトウェアレンダラなし
-        0,                                              //フラグ（デバッグ時は D3D11_CREATE_DEVICE_DEBUG）
-        nullptr, 0,                                     //機能レベル（自動）
-        D3D11_SDK_VERSION,
-        &sd, &g_SwapChain, &g_Device, nullptr, &g_Context);
+        nullptr,                     //アダプタ（nullptr＝既定）
+        D3D_DRIVER_TYPE_HARDWARE,    //GPUを使う
+        nullptr,                     //ソフトウェアレンダラなし
+        0,                           //フラグ（デバッグ時は D3D11_CREATE_DEVICE_DEBUG）
+        nullptr, 0,                  //機能レベル（自動）
+        D3D11_SDK_VERSION,           //SDKバージョン
+        &sd, &g_SwapChain,           //スワップチェイン
+        &g_Device,                   //デバイス
+        nullptr,                     //機能レベル返却（今回は不要）
+        &g_Context                   //デバイスコンテキスト
+    );
 
     if (FAILED(hr)) return false;
 
@@ -74,7 +92,8 @@ bool InitD3D(HWND hWnd)
     ID3D11Texture2D* pBackBuffer = nullptr;
     g_SwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&pBackBuffer);
     g_Device->CreateRenderTargetView(pBackBuffer, nullptr, &g_RTV);
-    pBackBuffer->Release();
+
+    pBackBuffer->Release();   //使用後解放
 
     //出力ターゲットを設定
     g_Context->OMSetRenderTargets(1, &g_RTV, nullptr);
@@ -94,6 +113,8 @@ bool InitD3D(HWND hWnd)
 //シェーダー作成関数
 bool InitShaders()
 {
+    //BasicShader.hlslを追加するから要らない↓
+    /*
     //頂点シェーダー（HLSLコード）
     const char* vsCode =
         "struct VS_IN { float3 pos : POSITION; float4 col : COLOR; };"
@@ -112,25 +133,59 @@ bool InitShaders()
         "    return input.col;"
         "}";
 
+    */
+
+    HRESULT hr;
+
     //コンパイル結果を格納する変数
     ID3DBlob* vsBlob = nullptr;
     ID3DBlob* psBlob = nullptr;
     ID3DBlob* errorBlob = nullptr;
 
     //頂点シェーダーをコンパイル
-    HRESULT hr = D3DCompile(vsCode, strlen(vsCode), nullptr, nullptr, nullptr,
-        "VSMain", "vs_4_0", 0, 0, &vsBlob, &errorBlob);
+    hr = D3DCompileFromFile(
+        L"Shader\\BasicShader.hlsl",        //読み込む HLSL ファイル名
+        nullptr,                            //定義マクロなし
+        D3D_COMPILE_STANDARD_FILE_INCLUDE,  //#includeを使えるようにする
+        "VSMain",    //エントリーポイント名（関数名）
+        "vs_5_0",    //シェーダーモデル（DirectX11なら5_0推奨）
+        0, 0,        //フラグなし
+
+        &vsBlob, &errorBlob
+    );
+
     if (FAILED(hr)) {
-        if (errorBlob) errorBlob->Release();
+        if (errorBlob)
+        {
+            //エラー内容を出力ウィンドウに表示（デバッグ用）
+            OutputDebugStringA((char*)errorBlob->GetBufferPointer());
+            errorBlob->Release();
+        }
+        MessageBox(nullptr, L"頂点シェーダのコンパイルに失敗しました。", L"Shader Error", MB_OK);
         return false;
     }
 
     //ピクセルシェーダーをコンパイル
-    hr = D3DCompile(psCode, strlen(psCode), nullptr, nullptr, nullptr,
-        "PSMain", "ps_4_0", 0, 0, &psBlob, &errorBlob);
-    if (FAILED(hr))
-    {
-        if (errorBlob) errorBlob->Release();
+    hr = D3DCompileFromFile(
+        L"Shader\\BasicShader.hlsl",        //同じファイル内
+        nullptr,                            //定義マクロなし
+        D3D_COMPILE_STANDARD_FILE_INCLUDE,  //#includeを使えるようにする
+
+        "PSMain",    //ピクセルシェーダーのエントリーポイント
+        "ps_5_0",    //シェーダーモデル
+        0, 0,        //フラグなし
+
+        &psBlob, &errorBlob
+    );
+
+    if (FAILED(hr)) {
+        if (errorBlob)
+        {
+            //エラー内容を出力ウィンドウに表示（デバッグ用）
+            OutputDebugStringA((char*)errorBlob->GetBufferPointer());
+            errorBlob->Release();
+        }
+        MessageBox(nullptr, L"ピクセルシェーダのコンパイルに失敗しました。", L"Shader Error", MB_OK);
         vsBlob->Release();
         return false;
     }
@@ -146,6 +201,14 @@ bool InitShaders()
     };
     g_Device->CreateInputLayout(layout, 2, vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), &g_InputLayout);
 
+    //定数バッファの作成
+    D3D11_BUFFER_DESC cbd{};
+    cbd.Usage = D3D11_USAGE_DEFAULT;
+    cbd.ByteWidth = sizeof(ConstantBuffer);
+    cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    cbd.CPUAccessFlags = 0;
+    g_Device->CreateBuffer(&cbd, nullptr, &g_ConstantBuffer);
+
     vsBlob->Release();
     psBlob->Release();
 
@@ -159,10 +222,10 @@ bool InitVertexBuffer()
     //三角形の頂点3つ（位置と色）
     Vertex vertices[] =
     {
-        //{x座標,y座標,z座標, 　 赤,　 緑,　 青, 透明 }
-          { 0.0f, 0.5f, 0.0f,  1.0f, 0.0f, 0.0f, 1.0f },  //上   (赤)
-          { 0.5f,-0.5f, 0.0f,  0.0f, 1.0f, 0.0f, 1.0f },  //右下（緑）
-          {-0.5f,-0.5f, 0.0f,  0.0f, 0.0f, 1.0f, 1.0f },  //左下（青）
+      //{ x座標, y座標, z座標, 　  赤,　 緑,　 青, 透明 }
+        {  0.0f,  0.5f,  0.0f,   1.0f, 0.0f, 0.0f, 1.0f }, //上（赤）
+        {  0.5f, -0.5f,  0.0f,   0.0f, 1.0f, 0.0f, 1.0f }, //右下（緑）
+        { -0.5f, -0.5f,  0.0f,   0.0f, 0.0f, 1.0f, 1.0f }, //左下（青）
     };
 
     //頂点バッファ作成情報
@@ -185,11 +248,25 @@ bool InitVertexBuffer()
 
 
 //描画処理
-void Draw()
+void RenderFrame()
 {
     //背景色（RGBカラー / A透明度）
     float clearColor[4] = { 0.0f, 0.4f, 0.4f, 1.0f }; //淡い緑色
     g_Context->ClearRenderTargetView(g_RTV, clearColor);
+
+    //回転角度を少しずつ増やす
+    g_Angle += 0.01f;
+
+    //行列を作成
+    XMMATRIX world = XMMatrixRotationZ(g_Angle);        //Z軸回転
+    XMMATRIX view = XMMatrixIdentity();                 //今回は未使用
+    XMMATRIX proj = XMMatrixOrthographicOffCenterLH(
+        -1.0f, 1.0f, -1.0f, 1.0f, 0.0f, 1.0f);          //正射影
+
+    ConstantBuffer cb{};
+    cb.worldViewProj = XMMatrixTranspose(world * view * proj);  //転置してGPUへ
+
+    g_Context->UpdateSubresource(g_ConstantBuffer, 0, nullptr, &cb, 0, 0);
 
     //入力レイアウト設定
     g_Context->IASetInputLayout(g_InputLayout);
@@ -204,6 +281,7 @@ void Draw()
 
     //シェーダーをセット
     g_Context->VSSetShader(g_VertexShader, nullptr, 0);
+    g_Context->VSSetConstantBuffers(0, 1, &g_ConstantBuffer);
     g_Context->PSSetShader(g_PixelShader, nullptr, 0);
 
     //描画実行（3頂点）
@@ -265,7 +343,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow)
         else
         {
             // 5. 毎フレーム描画
-            Draw();
+            RenderFrame();
         }
     }
 
