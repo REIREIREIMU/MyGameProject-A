@@ -16,11 +16,17 @@
     <Filter Include="Source">
       <UniqueIdentifier>{834f5531-dd69-4805-85d7-75eb610feef9}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Source\DirectX">
-      <UniqueIdentifier>{bfc8f41c-f7b0-4dad-8d93-c66725ae301c}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Source\Game">
       <UniqueIdentifier>{4ff8329b-6b04-4943-a94e-0ab45ba1911e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\DirectX">
+      <UniqueIdentifier>{e021e940-34d7-49a2-ad4c-6a0055c49fa1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\DirectX\Engine%28Cpp%29">
+      <UniqueIdentifier>{17766427-f8a8-430c-ae8a-4040e39b6db4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\DirectX\Engine%28H%29">
+      <UniqueIdentifier>{bfc8f41c-f7b0-4dad-8d93-c66725ae301c}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -36,16 +42,40 @@
     <ClInclude Include="MyGameProject-A.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
-    <ClInclude Include="TextureRenderer.h">
-      <Filter>Source\DirectX</Filter>
+    <ClInclude Include="Source\DirectX\Quad.h">
+      <Filter>Source\DirectX\Engine%28H%29</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\DirectX\TexShader.h">
+      <Filter>Source\DirectX\Engine%28H%29</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\DirectX\Texture.h">
+      <Filter>Source\DirectX\Engine%28H%29</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\DirectX\TextureRenderer.h">
+      <Filter>Source\DirectX\Engine%28H%29</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\DirectX\TransformCB.h">
+      <Filter>Source\DirectX\Engine%28H%29</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="MyGameProject-A.cpp">
       <Filter>ソース ファイル</Filter>
     </ClCompile>
-    <ClCompile Include="TextureRenderer.cpp">
-      <Filter>Source\DirectX</Filter>
+    <ClCompile Include="Source\DirectX\Quad.cpp">
+      <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\DirectX\TexShader.cpp">
+      <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\DirectX\Texture.cpp">
+      <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\DirectX\TextureRenderer.cpp">
+      <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\DirectX\TransformCB.cpp">
+      <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

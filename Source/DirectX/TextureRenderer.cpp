@@ -1,13 +1,8 @@
-﻿//==================================================
-// TextureRenderer.cpp
-// - 例外や /analyze 警告を避けるため、goto を使わず早期 return で記述。
-// - COM オブジェクト（WIC や D3DCompile の Blob）は ComPtr で RAII 管理。
-//==================================================
-#include "TextureRenderer.h"
+﻿#include "TextureRenderer.h"
 #include <wincodec.h>            // WIC
 #include <vector>
 
-// 可読性のため：デバッグ出力（Unicode）
+//可読性のため：デバッグ出力（Unicode）
 static void DBG(const wchar_t* msg) { OutputDebugStringW(msg); }
 
 bool TextureRenderer::Initialize(ID3D11Device* device,
@@ -18,7 +13,7 @@ bool TextureRenderer::Initialize(ID3D11Device* device,
     m_device = device;
     m_context = context;
 
-    // ※ アプリ全体で 1 度の初期化が推奨。ここで呼んでも重複初期化（S_FALSE）は問題なし。
+    //アプリ全体で 1 度の初期化。ここで呼んでも重複初期化（S_FALSE）は問題なし。
     (void)CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 
     if (!CreateShaders(shaderPath)) {
@@ -38,7 +33,7 @@ bool TextureRenderer::Initialize(ID3D11Device* device,
         return false;
     }
 
-    // 定数バッファ（行列用）
+    //定数バッファ（行列用）
     D3D11_BUFFER_DESC cbd = {};
     cbd.Usage = D3D11_USAGE_DEFAULT;
     cbd.ByteWidth = sizeof(CBTransform);          // 16 の倍数であること（XMFLOAT4X4 は 64 バイト）
@@ -60,7 +55,7 @@ bool TextureRenderer::CreateShaders(const wchar_t* shaderPath)
     Microsoft::WRL::ComPtr<ID3DBlob> psBlob;
     Microsoft::WRL::ComPtr<ID3DBlob> err;
 
-    // テクスチャ用 VS（VSTex）
+    //テクスチャ用 VS（VSTex）
     hr = D3DCompileFromFile(shaderPath, nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE,
         "VSTex", "vs_5_0", 0, 0,
         vsBlob.GetAddressOf(), err.GetAddressOf());
@@ -75,7 +70,7 @@ bool TextureRenderer::CreateShaders(const wchar_t* shaderPath)
         return false;
     }
 
-    // テクスチャ用 PS（PSTex）
+    //テクスチャ用 PS（PSTex）
     err.Reset();
     hr = D3DCompileFromFile(shaderPath, nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE,
         "PSTex", "ps_5_0", 0, 0,
@@ -91,9 +86,9 @@ bool TextureRenderer::CreateShaders(const wchar_t* shaderPath)
         return false;
     }
 
-    // 入力レイアウト：POSITION (float3), TEXCOORD (float2)
+    //入力レイアウト：POSITION (float3), TEXCOORD (float2)
     D3D11_INPUT_ELEMENT_DESC layout[] = {
-        { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,
+        { "POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0,
           0,  D3D11_INPUT_PER_VERTEX_DATA, 0 },
         { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0,
           12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
@@ -112,7 +107,7 @@ bool TextureRenderer::CreateShaders(const wchar_t* shaderPath)
 
 bool TextureRenderer::CreateQuad()
 {
-    // 画面中央付近に 1x1 の矩形を描画（座標 -0.5〜+0.5）。必要に応じてサイズ調整してください。
+    //画面中央付近に 1x1 の矩形を描画（座標 -0.5〜+0.5）。必要に応じてサイズ調整してください。
     Vertex vertices[] = {
         { XMFLOAT3(-0.5f,  0.5f, 0.0f), XMFLOAT2(0.0f, 0.0f) }, // 左上
         { XMFLOAT3(0.5f,  0.5f, 0.0f), XMFLOAT2(1.0f, 0.0f) }, // 右上
@@ -121,7 +116,7 @@ bool TextureRenderer::CreateQuad()
     };
     uint16_t indices[] = { 0, 1, 2, 0, 2, 3 };
 
-    // VB
+    //VB
     D3D11_BUFFER_DESC vbd = {};
     vbd.Usage = D3D11_USAGE_DEFAULT;
     vbd.ByteWidth = sizeof(vertices);
@@ -134,7 +129,7 @@ bool TextureRenderer::CreateQuad()
         return false;
     }
 
-    // IB
+    //IB
     D3D11_BUFFER_DESC ibd = {};
     ibd.Usage = D3D11_USAGE_DEFAULT;
     ibd.ByteWidth = sizeof(indices);
@@ -167,7 +162,7 @@ bool TextureRenderer::CreateSampler()
 
 bool TextureRenderer::LoadTextureWIC(const wchar_t* path)
 {
-    // WIC の COM オブジェクトは ComPtr で RAII 管理
+    //WIC の COM オブジェクトは ComPtr で RAII 管理
     ComPtr<IWICImagingFactory>     factory;
     ComPtr<IWICBitmapDecoder>      decoder;
     ComPtr<IWICBitmapFrameDecode>  frame;
@@ -201,7 +196,7 @@ bool TextureRenderer::LoadTextureWIC(const wchar_t* path)
         return false;
     }
 
-    // 32bpp RGBA へ変換
+    //32bpp RGBA へ変換
     hr = converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA,
         WICBitmapDitherTypeNone, nullptr, 0.0,
         WICBitmapPaletteTypeCustom);
@@ -227,7 +222,7 @@ bool TextureRenderer::LoadTextureWIC(const wchar_t* path)
         return false;
     }
 
-    // D3D11 テクスチャ 2D 作成
+    //D3D11 テクスチャ 2D 作成
     D3D11_TEXTURE2D_DESC td = {};
     td.Width = w; td.Height = h;
     td.MipLevels = 1; td.ArraySize = 1;
@@ -247,7 +242,7 @@ bool TextureRenderer::LoadTextureWIC(const wchar_t* path)
         return false;
     }
 
-    // SRV 作成
+    //SRV 作成
     D3D11_SHADER_RESOURCE_VIEW_DESC srvd = {};
     srvd.Format = td.Format;
     srvd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
@@ -267,12 +262,12 @@ void TextureRenderer::Draw(const XMMATRIX& worldViewProj)
     if (!m_context || !m_cb || !m_vb || !m_ib || !m_vs || !m_ps || !m_layout || !m_srv || !m_sampler)
         return;
 
-    // 行列を転置して CB へ（HLSL は column_major 前提）
+    //行列を転置して CB へ（HLSL は column_major 前提）
     CBTransform cb;
     XMStoreFloat4x4(&cb.wvp, XMMatrixTranspose(worldViewProj));
     m_context->UpdateSubresource(m_cb, 0, nullptr, &cb, 0, 0);
 
-    // パイプライン構築
+    //パイプライン構築
     m_context->IASetInputLayout(m_layout);
     UINT stride = sizeof(Vertex), offset = 0;
     m_context->IASetVertexBuffers(0, 1, &m_vb, &stride, &offset);
@@ -286,7 +281,7 @@ void TextureRenderer::Draw(const XMMATRIX& worldViewProj)
     m_context->PSSetShaderResources(0, 1, &m_srv);
     m_context->PSSetSamplers(0, 1, &m_sampler);
 
-    // 描画
+    //描画
     m_context->DrawIndexed(6, 0, 0);
 }
 
