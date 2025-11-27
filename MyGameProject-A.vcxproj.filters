@@ -57,7 +57,10 @@
     <ClInclude Include="Source\DirectX\TransformCB.h">
       <Filter>Source\DirectX\Engine%28H%29</Filter>
     </ClInclude>
-    <ClInclude Include="Input.h">
+    <ClInclude Include="Source\DirectX\Input.h">
+      <Filter>Source\DirectX\Engine%28H%29</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\DirectX\Camera.h">
       <Filter>Source\DirectX\Engine%28H%29</Filter>
     </ClInclude>
   </ItemGroup>
@@ -80,7 +83,10 @@
     <ClCompile Include="Source\DirectX\TransformCB.cpp">
       <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
     </ClCompile>
-    <ClCompile Include="Input.cpp">
+    <ClCompile Include="Source\DirectX\Input.cpp">
+      <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\DirectX\Camera.cpp">
       <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
     </ClCompile>
   </ItemGroup>

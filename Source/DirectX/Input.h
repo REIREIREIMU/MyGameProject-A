@@ -19,9 +19,9 @@ public:
     void Update();
 
     //キーの状態問い合わせ
-    bool IsDown(int vk) const;        //現在押されている
-    bool WasPressed(int vk) const;    //今フレームで押された
-    bool WasReleased(int vk) const;   //今フレームで離された
+    bool IsKey(int vk) const;       //現在押されている
+    bool IsKeyUp(int vk) const;     //今フレームで押された
+    bool IsKeyDown(int vk) const;   //今フレームで離された
 
     //代表的な操作をラップ（好みで増やしてください）
     bool QuitRequested() const;       // ESC で終了
@@ -42,6 +42,6 @@ private:
     std::array<uint8_t, 256> m_pressed{};   //今フレームで押された
     std::array<uint8_t, 256> m_released{};  //今フレームで離された
 
-    //内部ヘルパー
+    //内部ヘルパー：配列をゼロクリア
     void ClearAll();
 };

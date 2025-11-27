@@ -14,20 +14,10 @@
 #include "Source\\DirectX\\TexShader.h"     //テクスチャ用 VS/PS と入力レイアウト
 #include "Source\\DirectX\\TransformCB.h"   //行列定数バッファ
 
-#include "Input.h"                          //キーボード入力クラス
+#include "Source\\DirectX\\Input.h"         //キーボード入力クラス
+#include "Source\\DirectX\\Camera.h"        //カメラクラス
 
 using namespace DirectX;
-
-//#define MAX_LOADSTRING 100
-
-
-//定数バッファに送る行列構造体
-/*
-struct ConstantBuffer
-{
-    DirectX::XMFLOAT4X4 worldViewProj;  //転置後の行列を float4x4 で保持
-};
-*/
 
 
 //グローバル変数:
@@ -44,32 +34,10 @@ Quad        g_Quad;        //矩形メッシュ
 TexShader   g_TexShader;   //テクスチャ用シェーダ
 TransformCB g_CB;          //行列定数バッファ
 Input       g_Input;       //入力クラス
-
-//ID3D11Buffer* g_ConstantBuffer = nullptr;
+Camera      g_Camera;      //カメラ（視点移動/回転）
 
 float g_Angle = 0.0f;           //回転角度
 
-float g_Scale = 1.0f;           //テクスチャ矩形のスケール（W/S や ↑/↓ で変更）
-float g_RotateSpeed = 0.01f;    //回転速度（←/→ や A/D で微調整）
-
-
-//三角形表示用の頂点バッファなど（描画に使うもの）
-/*
-ID3D11Buffer* g_VertexBuffer = nullptr;         //頂点バッファ（頂点データを保持）
-ID3D11InputLayout* g_InputLayout = nullptr;     //入力レイアウト（頂点データの構造をGPUに伝える）
-ID3D11VertexShader* g_VertexShader = nullptr;   //頂点シェーダー
-ID3D11PixelShader* g_PixelShader = nullptr;     //ピクセルシェーダー
-*/
-
-
-//頂点構造体（色三角形）
-/*
-struct Vertex
-{
-    float x, y, z;      //頂点の位置(3D座標)
-    float R, G, B, A;   //頂点の色（RGBカラー / A透明度）
-};
-*/
 
 //ウィンドウプロシージャ（メッセージ処理関数）　ここは元からあった物を参照
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
@@ -99,7 +67,7 @@ bool InitD3D(HWND hWnd)
 
     UINT flags = 0;
 #ifdef _DEBUG
-    flags |= D3D11_CREATE_DEVICE_DEBUG; // デバッグレイヤー（原因特定に役立つ）
+    flags |= D3D11_CREATE_DEVICE_DEBUG; //デバッグレイヤー（原因特定に役立つ）
 #endif
 
     //デバイス・スワップチェイン作成
@@ -164,10 +132,11 @@ bool InitShaders()
     //矩形メッシュ
     if (!g_Quad.Initialize(g_Device)) return false;
 
-
-    // ★ 入力初期化
+    //入力初期化
     if (!g_Input.Initialize(g_hWnd)) return false;
 
+    //カメラ初期化
+    if (!g_Camera.Initialize(1080.0f / 720.0f)) return false;
 
     return true;
 
@@ -222,24 +191,27 @@ void RenderFrame()
         return;
     }
 
+    //カメラ更新（入力に応じて位置/向きを更新）
+    g_Camera.Update(g_Input);
+
     //入力に応じて回転速度・スケールを調整
+    /*
     if (g_Input.RotateLeft())  g_RotateSpeed -= 0.0005f; //速度を遅く
     if (g_Input.RotateRight()) g_RotateSpeed += 0.0005f; //速度を速く
 
     if (g_Input.ScaleUp())     g_Scale += 0.005f;        //少し拡大
     if (g_Input.ScaleDown())   g_Scale = max(0.1f, g_Scale - 0.005f); //下限を 0.1 に
+    */
 
     //回転角度を少しずつ増やす
-    g_Angle += g_RotateSpeed;
+    //g_Angle += g_RotateSpeed;
+    g_Angle += 0.01f;
 
-    //行列を作成（スケール＋回転）
-    XMMATRIX world = XMMatrixScaling(g_Scale, g_Scale, 1.0f) 
-                      * XMMatrixRotationZ(g_Angle);     //Z軸回転
+    //行列を作成（回転 + カメラ操作）
+    XMMATRIX world = XMMatrixRotationZ(g_Angle);     //Z軸回転
 
-    XMMATRIX view = XMMatrixIdentity();                 //今回は未使用
-
-    XMMATRIX proj = XMMatrixOrthographicOffCenterLH(
-        -1.0f, 1.0f, -1.0f, 1.0f, 0.0f, 1.0f);          //正射影
+    XMMATRIX view = g_Camera.GetView();
+    XMMATRIX proj = g_Camera.GetProj(); //正射影
 
     XMMATRIX wvp = world * view * proj;
 

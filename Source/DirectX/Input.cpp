@@ -47,17 +47,17 @@ void Input::Update()
     // if (XInputGetState(0, &state) == ERROR_SUCCESS) { ... }
 }
 
-bool Input::IsDown(int vk) const
+bool Input::IsKey(int vk) const
 {
     return m_curr[vk] != 0;
 }
 
-bool Input::WasPressed(int vk) const
+bool Input::IsKeyUp(int vk) const
 {
     return m_pressed[vk] != 0;
 }
 
-bool Input::WasReleased(int vk) const
+bool Input::IsKeyDown(int vk) const
 {
     return m_released[vk] != 0;
 }
@@ -65,29 +65,29 @@ bool Input::WasReleased(int vk) const
 bool Input::QuitRequested() const
 {
     //ESC キーで終了
-    return WasPressed(VK_ESCAPE);
+    return IsKeyUp(VK_ESCAPE);
 }
 
 bool Input::RotateLeft() const
 {
     //左矢印 or 'A'
-    return IsDown(VK_LEFT) || IsDown('A');
+    return IsKey(VK_LEFT) || IsKey('A');
 }
 
 bool Input::RotateRight() const
 {
     //右矢印 or 'D'
-    return IsDown(VK_RIGHT) || IsDown('D');
+    return IsKey(VK_RIGHT) || IsKey('D');
 }
 
 bool Input::ScaleUp() const
 {
     //上矢印 or 'W'
-    return IsDown(VK_UP) || IsDown('W');
+    return IsKey(VK_UP) || IsKey('W');
 }
 
 bool Input::ScaleDown() const
 {
     //下矢印 or 'S'
-    return IsDown(VK_DOWN) || IsDown('S');
+    return IsKey(VK_DOWN) || IsKey('S');
 }
