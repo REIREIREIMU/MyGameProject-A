@@ -14,6 +14,8 @@
 #include "Source\\DirectX\\TexShader.h"     //テクスチャ用 VS/PS と入力レイアウト
 #include "Source\\DirectX\\TransformCB.h"   //行列定数バッファ
 
+#include "Input.h"                          //キーボード入力クラス
+
 using namespace DirectX;
 
 //#define MAX_LOADSTRING 100
@@ -37,14 +39,18 @@ ID3D11RenderTargetView* g_RTV = nullptr;    //描画先（バックバッファ�
 
 
 // 表示オブジェクト
-Texture     g_TextureSRV;  // テクスチャ
-Quad        g_Quad;        // 矩形メッシュ
-TexShader   g_TexShader;   // テクスチャ用シェーダ
-TransformCB g_CB;          // 行列定数バッファ
+Texture     g_TextureSRV;  //テクスチャ
+Quad        g_Quad;        //矩形メッシュ
+TexShader   g_TexShader;   //テクスチャ用シェーダ
+TransformCB g_CB;          //行列定数バッファ
+Input       g_Input;       //入力クラス
 
 //ID3D11Buffer* g_ConstantBuffer = nullptr;
 
-float g_Angle = 0.0f;   //回転角度
+float g_Angle = 0.0f;           //回転角度
+
+float g_Scale = 1.0f;           //テクスチャ矩形のスケール（W/S や ↑/↓ で変更）
+float g_RotateSpeed = 0.01f;    //回転速度（←/→ や A/D で微調整）
 
 
 //三角形表示用の頂点バッファなど（描画に使うもの）
@@ -158,6 +164,11 @@ bool InitShaders()
     //矩形メッシュ
     if (!g_Quad.Initialize(g_Device)) return false;
 
+
+    // ★ 入力初期化
+    if (!g_Input.Initialize(g_hWnd)) return false;
+
+
     return true;
 
 }
@@ -201,12 +212,32 @@ void RenderFrame()
     float clearColor[4] = { 0.0f, 0.4f, 0.4f, 1.0f }; //淡い緑色
     g_Context->ClearRenderTargetView(g_RTV, clearColor);
 
-    //回転角度を少しずつ増やす
-    g_Angle += 0.01f;
+    //入力更新（毎フレーム）
+    g_Input.Update();
 
-    //行列を作成
-    XMMATRIX world = XMMatrixRotationZ(g_Angle);     //Z軸回転
+    //終了要求（ESC）
+    if (g_Input.QuitRequested())
+    {
+        PostQuitMessage(0);
+        return;
+    }
+
+    //入力に応じて回転速度・スケールを調整
+    if (g_Input.RotateLeft())  g_RotateSpeed -= 0.0005f; //速度を遅く
+    if (g_Input.RotateRight()) g_RotateSpeed += 0.0005f; //速度を速く
+
+    if (g_Input.ScaleUp())     g_Scale += 0.005f;        //少し拡大
+    if (g_Input.ScaleDown())   g_Scale = max(0.1f, g_Scale - 0.005f); //下限を 0.1 に
+
+    //回転角度を少しずつ増やす
+    g_Angle += g_RotateSpeed;
+
+    //行列を作成（スケール＋回転）
+    XMMATRIX world = XMMatrixScaling(g_Scale, g_Scale, 1.0f) 
+                      * XMMatrixRotationZ(g_Angle);     //Z軸回転
+
     XMMATRIX view = XMMatrixIdentity();                 //今回は未使用
+
     XMMATRIX proj = XMMatrixOrthographicOffCenterLH(
         -1.0f, 1.0f, -1.0f, 1.0f, 0.0f, 1.0f);          //正射影
 
@@ -214,7 +245,6 @@ void RenderFrame()
 
     //定数バッファ更新（転置して送る）
     g_CB.Update(g_Context, wvp);
-
 
     //パイプライン構築（テクスチャ用の VS/PS とレイアウトをセット）
     g_TexShader.Set(g_Context);

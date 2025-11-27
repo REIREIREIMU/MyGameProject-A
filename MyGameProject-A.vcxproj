@@ -136,6 +136,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="framework.h" />
+    <ClInclude Include="Input.h" />
     <ClInclude Include="MyGameProject-A.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="Source\DirectX\Quad.h" />
@@ -146,6 +147,7 @@
     <ClInclude Include="targetver.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="Input.cpp" />
     <ClCompile Include="MyGameProject-A.cpp" />
     <ClCompile Include="Source\DirectX\Quad.cpp" />
     <ClCompile Include="Source\DirectX\TexShader.cpp" />

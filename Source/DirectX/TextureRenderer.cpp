@@ -110,8 +110,8 @@ bool TextureRenderer::CreateQuad()
     //画面中央付近に 1x1 の矩形を描画（座標 -0.5〜+0.5）。必要に応じてサイズ調整してください。
     Vertex vertices[] = {
         { XMFLOAT3(-0.5f,  0.5f, 0.0f), XMFLOAT2(0.0f, 0.0f) }, // 左上
-        { XMFLOAT3(0.5f,  0.5f, 0.0f), XMFLOAT2(1.0f, 0.0f) }, // 右上
-        { XMFLOAT3(0.5f, -0.5f, 0.0f), XMFLOAT2(1.0f, 1.0f) }, // 右下
+        { XMFLOAT3( 0.5f,  0.5f, 0.0f), XMFLOAT2(1.0f, 0.0f) }, // 右上
+        { XMFLOAT3( 0.5f, -0.5f, 0.0f), XMFLOAT2(1.0f, 1.0f) }, // 右下
         { XMFLOAT3(-0.5f, -0.5f, 0.0f), XMFLOAT2(0.0f, 1.0f) }, // 左下
     };
     uint16_t indices[] = { 0, 1, 2, 0, 2, 3 };
