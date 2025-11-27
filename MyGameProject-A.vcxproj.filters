@@ -51,9 +51,6 @@
     <ClInclude Include="Source\DirectX\Texture.h">
       <Filter>Source\DirectX\Engine%28H%29</Filter>
     </ClInclude>
-    <ClInclude Include="Source\DirectX\TextureRenderer.h">
-      <Filter>Source\DirectX\Engine%28H%29</Filter>
-    </ClInclude>
     <ClInclude Include="Source\DirectX\TransformCB.h">
       <Filter>Source\DirectX\Engine%28H%29</Filter>
     </ClInclude>
@@ -61,6 +58,9 @@
       <Filter>Source\DirectX\Engine%28H%29</Filter>
     </ClInclude>
     <ClInclude Include="Source\DirectX\Camera.h">
+      <Filter>Source\DirectX\Engine%28H%29</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\DirectX\SceneManager.h">
       <Filter>Source\DirectX\Engine%28H%29</Filter>
     </ClInclude>
   </ItemGroup>
@@ -77,9 +77,6 @@
     <ClCompile Include="Source\DirectX\Texture.cpp">
       <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
     </ClCompile>
-    <ClCompile Include="Source\DirectX\TextureRenderer.cpp">
-      <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
-    </ClCompile>
     <ClCompile Include="Source\DirectX\TransformCB.cpp">
       <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
     </ClCompile>
@@ -87,6 +84,9 @@
       <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
     </ClCompile>
     <ClCompile Include="Source\DirectX\Camera.cpp">
+      <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\DirectX\SceneManager.cpp">
       <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
     </ClCompile>
   </ItemGroup>

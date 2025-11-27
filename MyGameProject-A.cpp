@@ -16,6 +16,7 @@
 
 #include "Source\\DirectX\\Input.h"         //キーボード入力クラス
 #include "Source\\DirectX\\Camera.h"        //カメラクラス
+#include "Source\\DirectX\\SceneManager.h"                   //シーン管理
 
 using namespace DirectX;
 
@@ -29,12 +30,13 @@ ID3D11RenderTargetView* g_RTV = nullptr;    //描画先（バックバッファ�
 
 
 // 表示オブジェクト
-Texture     g_TextureSRV;  //テクスチャ
-Quad        g_Quad;        //矩形メッシュ
-TexShader   g_TexShader;   //テクスチャ用シェーダ
-TransformCB g_CB;          //行列定数バッファ
-Input       g_Input;       //入力クラス
-Camera      g_Camera;      //カメラ（視点移動/回転）
+Texture      g_TextureSRV;  //テクスチャ
+Quad         g_Quad;        //矩形メッシュ
+TexShader    g_TexShader;   //テクスチャ用シェーダ
+TransformCB  g_CB;          //行列定数バッファ
+Input        g_Input;       //入力クラス
+Camera       g_Camera;      //カメラ（視点移動/回転）
+SceneManager g_Scene;       //シーン管理
 
 float g_Angle = 0.0f;           //回転角度
 
@@ -116,70 +118,45 @@ bool InitD3D(HWND hWnd)
 //シェーダー作成関数（シェーダ・CB・テクスチャ・矩形）
 bool InitShaders()
 {
-
     //COM（WIC 等）の初期化（アプリで 1 回呼ぶのが推奨）
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 
-    //テクスチャ用シェーダをロード（BasicShader.hlsl の VSTex / PSTex）
-    if (!g_TexShader.Initialize(g_Device, L"Shader\\BasicShader.hlsl")) return false;
+    //===　エンジン系の初期化はすべてここへ　===
+    {
+        //テクスチャ用シェーダをロード（BasicShader.hlsl の VSTex / PSTex）
+        if (!g_TexShader.Initialize(g_Device, L"Shader\\BasicShader.hlsl")) return false;
 
-    //行列定数バッファ（b0）
-    if (!g_CB.Initialize(g_Device)) return false;
+        //行列定数バッファ（b0）
+        if (!g_CB.Initialize(g_Device)) return false;
 
-    //テクスチャ読み込み（画像パスは任意に変更可）
-    if (!g_TextureSRV.Initialize(g_Device, L"Assets\\sample.png")) return false;
+        //テクスチャ読み込み（画像パスは任意に変更可）
+        if (!g_TextureSRV.Initialize(g_Device, L"Assets\\sample.png")) return false;
 
-    //矩形メッシュ
-    if (!g_Quad.Initialize(g_Device)) return false;
+        //矩形メッシュ
+        if (!g_Quad.Initialize(g_Device)) return false;
 
-    //入力初期化
-    if (!g_Input.Initialize(g_hWnd)) return false;
+        //入力初期化
+        if (!g_Input.Initialize(g_hWnd)) return false;
 
-    //カメラ初期化
-    if (!g_Camera.Initialize(1080.0f / 720.0f)) return false;
+        //カメラ初期化(アスペクト比 = 1080/720)
+        if (!g_Camera.Initialize(1080.0f / 720.0f)) return false;
+
+        //シーンマネージャ初期化
+        if (!g_Scene.Initialize()) return false;
+    }
+    
 
     return true;
 
 }
 
 
-//頂点バッファ作成
-//bool InitVertexBuffer()
-//{
-//    //三角形の頂点3つ（位置と色）
-//    Vertex vertices[] =
-//    {
-//      //{ x座標, y座標, z座標, 　  赤,　 緑,　 青, 透明 }
-//        {  0.0f,  0.5f,  0.0f,   1.0f, 0.0f, 0.0f, 1.0f }, //上（赤）
-//        {  0.5f, -0.5f,  0.0f,   0.0f, 1.0f, 0.0f, 1.0f }, //右下（緑）
-//        { -0.5f, -0.5f,  0.0f,   0.0f, 0.0f, 1.0f, 1.0f }, //左下（青）
-//    };
-//
-//    //頂点バッファ作成情報
-//    D3D11_BUFFER_DESC bd = {};
-//    bd.Usage = D3D11_USAGE_DEFAULT;             //GPUが読み書きできる通常バッファ
-//    bd.ByteWidth = sizeof(vertices);            //バッファサイズ
-//    bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;    //頂点バッファとして使用
-//    bd.CPUAccessFlags = 0;                      //CPUからはアクセスしない
-//
-//    //初期データ
-//    D3D11_SUBRESOURCE_DATA initData = {};
-//    initData.pSysMem = vertices;
-//
-//    //バッファ作成
-//    HRESULT hr = g_Device->CreateBuffer(&bd, &initData, &g_VertexBuffer);
-//    if (FAILED(hr))return false;
-//
-//    return true;
-//}
-
-
-//描画処理
+//描画処理（シーンに応じて背景色／回転を制御）
 void RenderFrame()
 {
     //背景色（RGBカラー / A透明度）
-    float clearColor[4] = { 0.0f, 0.4f, 0.4f, 1.0f }; //淡い緑色
-    g_Context->ClearRenderTargetView(g_RTV, clearColor);
+    //float clearColor[4] = { 0.0f, 0.4f, 0.4f, 1.0f }; //淡い緑色
+    //g_Context->ClearRenderTargetView(g_RTV, clearColor);
 
     //入力更新（毎フレーム）
     g_Input.Update();
@@ -191,21 +168,22 @@ void RenderFrame()
         return;
     }
 
+    //シーン遷移
+    g_Scene.Update(g_Input);
+
+    //現在シーンの描画パラメータを取得
+    const SceneState& st = g_Scene.GetState();
+
+    //背景クリア
+    g_Context->ClearRenderTargetView(g_RTV, st.clearColor);
+
     //カメラ更新（入力に応じて位置/向きを更新）
     g_Camera.Update(g_Input);
 
-    //入力に応じて回転速度・スケールを調整
-    /*
-    if (g_Input.RotateLeft())  g_RotateSpeed -= 0.0005f; //速度を遅く
-    if (g_Input.RotateRight()) g_RotateSpeed += 0.0005f; //速度を速く
-
-    if (g_Input.ScaleUp())     g_Scale += 0.005f;        //少し拡大
-    if (g_Input.ScaleDown())   g_Scale = max(0.1f, g_Scale - 0.005f); //下限を 0.1 に
-    */
-
-    //回転角度を少しずつ増やす
-    //g_Angle += g_RotateSpeed;
-    g_Angle += 0.01f;
+    //回転（シーンが回転指定なら進める）
+    if (st.rotate) {
+        g_Angle += st.rotateSpeed;
+    }
 
     //行列を作成（回転 + カメラ操作）
     XMMATRIX world = XMMatrixRotationZ(g_Angle);     //Z軸回転
@@ -290,7 +268,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow)
         }
         else
         {
-            // 5. 毎フレーム描画
+            // 5. 毎フレーム描画（シーンごとに制御）
             RenderFrame();
         }
     }

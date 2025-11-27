@@ -141,9 +141,9 @@
     <ClInclude Include="Source\DirectX\Camera.h" />
     <ClInclude Include="Source\DirectX\Input.h" />
     <ClInclude Include="Source\DirectX\Quad.h" />
+    <ClInclude Include="Source\DirectX\SceneManager.h" />
     <ClInclude Include="Source\DirectX\TexShader.h" />
     <ClInclude Include="Source\DirectX\Texture.h" />
-    <ClInclude Include="Source\DirectX\TextureRenderer.h" />
     <ClInclude Include="Source\DirectX\TransformCB.h" />
     <ClInclude Include="targetver.h" />
   </ItemGroup>
@@ -152,9 +152,9 @@
     <ClCompile Include="Source\DirectX\Camera.cpp" />
     <ClCompile Include="Source\DirectX\Input.cpp" />
     <ClCompile Include="Source\DirectX\Quad.cpp" />
+    <ClCompile Include="Source\DirectX\SceneManager.cpp" />
     <ClCompile Include="Source\DirectX\TexShader.cpp" />
     <ClCompile Include="Source\DirectX\Texture.cpp" />
-    <ClCompile Include="Source\DirectX\TextureRenderer.cpp" />
     <ClCompile Include="Source\DirectX\TransformCB.cpp" />
   </ItemGroup>
   <ItemGroup>
