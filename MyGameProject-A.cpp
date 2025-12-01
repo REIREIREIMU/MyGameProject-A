@@ -16,7 +16,7 @@
 
 #include "Source\\DirectX\\Input.h"         //キーボード入力クラス
 #include "Source\\DirectX\\Camera.h"        //カメラクラス
-#include "Source\\DirectX\\SceneManager.h"                   //シーン管理
+#include "Source\\DirectX\\SceneManager.h"  //シーン管理
 
 using namespace DirectX;
 
@@ -40,6 +40,9 @@ SceneManager g_Scene;       //シーン管理
 
 float g_Angle = 0.0f;           //回転角度
 
+//テクスチャ選択
+int g_TexIdxTitle = 0;  //Title 用
+int g_TexIdxGame = 1;   //Game  用
 
 //ウィンドウプロシージャ（メッセージ処理関数）　ここは元からあった物を参照
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
@@ -130,7 +133,28 @@ bool InitShaders()
         if (!g_CB.Initialize(g_Device)) return false;
 
         //テクスチャ読み込み（画像パスは任意に変更可）
-        if (!g_TextureSRV.Initialize(g_Device, L"Assets\\sample.png")) return false;
+        {
+            //if (!g_TextureSRV.Initialize(g_Device, L"Assets\\sample.png")) return false;
+
+            g_TextureSRV.Release(); //念のため初期化
+
+            //Title 用（1枚目）
+            if (!g_TextureSRV.Initialize(g_Device, L"Assets\\Dirt.png")) return false;
+            g_TexIdxTitle = 0;
+
+            //Game 用（2枚目）
+            if (!g_TextureSRV.AddFromFile(g_Device, L"Assets\\Stone_2.png")) return false;
+            g_TexIdxGame = 1;
+
+            //追加のサンプル画像（数字キーで切替）
+            if (!g_TextureSRV.AddFromFile(g_Device, L"Assets\\Stone_1.png")) return false; // index 2
+            if (!g_TextureSRV.AddFromFile(g_Device, L"Assets\\Water.png")) return false; // index 3
+            if (!g_TextureSRV.AddFromFile(g_Device, L"Assets\\Grass.png")) return false; // index 4
+
+            //既定は Title 用にしておく
+            g_TextureSRV.SetActive(g_TexIdxTitle);
+
+        }
 
         //矩形メッシュ
         if (!g_Quad.Initialize(g_Device)) return false;
@@ -154,10 +178,6 @@ bool InitShaders()
 //描画処理（シーンに応じて背景色／回転を制御）
 void RenderFrame()
 {
-    //背景色（RGBカラー / A透明度）
-    //float clearColor[4] = { 0.0f, 0.4f, 0.4f, 1.0f }; //淡い緑色
-    //g_Context->ClearRenderTargetView(g_RTV, clearColor);
-
     //入力更新（毎フレーム）
     g_Input.Update();
 
@@ -170,6 +190,22 @@ void RenderFrame()
 
     //シーン遷移
     g_Scene.Update(g_Input);
+
+    //シーン既定で切替
+    if (g_Scene.GetCurrent() == SceneID::Title)
+        g_TextureSRV.SetActive(g_TexIdxTitle);
+    else
+        g_TextureSRV.SetActive(g_TexIdxGame);
+
+    //数字キーで任意切替（範囲チェックは SetActive 内部で実施）
+    if (g_Input.IsKeyUp('1')) g_TextureSRV.SetActive(0);
+    if (g_Input.IsKeyUp('2')) g_TextureSRV.SetActive(1);
+    if (g_Input.IsKeyUp('3')) g_TextureSRV.SetActive(2);
+    if (g_Input.IsKeyUp('4')) g_TextureSRV.SetActive(3);
+    if (g_Input.IsKeyUp('5')) g_TextureSRV.SetActive(4);
+
+    //PS に現在アクティブの SRV／Sampler をバインド（slot 0）
+    g_TextureSRV.BindPS(g_Context, 0);
 
     //現在シーンの描画パラメータを取得
     const SceneState& st = g_Scene.GetState();
