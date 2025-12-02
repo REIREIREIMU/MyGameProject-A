@@ -63,6 +63,9 @@
     <ClInclude Include="Source\DirectX\SceneManager.h">
       <Filter>Source\DirectX\Engine%28H%29</Filter>
     </ClInclude>
+    <ClInclude Include="Source\DirectX\FBX.h">
+      <Filter>Source\DirectX\Engine%28H%29</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="MyGameProject-A.cpp">
@@ -87,6 +90,9 @@
       <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
     </ClCompile>
     <ClCompile Include="Source\DirectX\SceneManager.cpp">
+      <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\DirectX\FBX.cpp">
       <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
     </ClCompile>
   </ItemGroup>

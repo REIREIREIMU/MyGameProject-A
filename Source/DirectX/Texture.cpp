@@ -1,10 +1,3 @@
-
-//==================================================
-// Texture.cpp
-// - WIC を使って PNG/JPEG 等を読み込み、SRV を作成。
-// - Sampler は線形フィルタ＆WRAP をデフォルト作成。
-// - 複数枚を std::vector で保持して管理。
-//==================================================
 #include "Texture.h"
 #include <wincodec.h>
 #include <vector>
@@ -13,20 +6,18 @@
 #include <wrl/client.h>
 using Microsoft::WRL::ComPtr;
 
-// デバッグ出力（Unicode）
+//デバッグ出力
 static void DBG(const wchar_t* msg) { OutputDebugStringW(msg); }
 
 bool Texture::Initialize(ID3D11Device* device, const wchar_t* path)
 {
-    // 後方互換：最初の1枚だけを読み込む（内部は AddFromFile）
     Release();
     return AddFromFile(device, path);
 }
 
 bool Texture::AddFromFile(ID3D11Device* device, const wchar_t* path)
 {
-    // アプリ全体で CoInitializeEx を 1 回呼ぶのが推奨だが、
-    // ここで呼んでも重複初期化（S_FALSE）は問題なし。
+    //アプリ全体で1回呼ぶ
     (void)CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 
     ID3D11ShaderResourceView* srv = nullptr;
@@ -42,11 +33,10 @@ bool Texture::AddFromFile(ID3D11Device* device, const wchar_t* path)
         return false;
     }
 
-    // 末尾に追加
     m_srvs.push_back(srv);
     m_samplers.push_back(smp);
 
-    // 最初に追加されたときはアクティブを 0 にしておく
+    //最初に追加されたときはアクティブを0
     if (m_srvs.size() == 1) {
         m_active = 0;
     }
@@ -56,7 +46,7 @@ bool Texture::AddFromFile(ID3D11Device* device, const wchar_t* path)
 bool Texture::SetActive(int index)
 {
     if (index < 0 || index >= static_cast<int>(m_srvs.size())) {
-        return false; // 範囲外
+        return false; //範囲外
     }
     m_active = index;
     return true;
@@ -87,7 +77,7 @@ void Texture::BindPS(ID3D11DeviceContext* ctx, int slot) const
 
 void Texture::Release()
 {
-    // 全画像分の SRV／Sampler を解放
+    // 全画像分の解放
     for (auto* p : m_srvs) {
         if (p) p->Release();
     }
@@ -139,7 +129,7 @@ bool Texture::LoadTextureWIC(ID3D11Device* device,
         return false;
     }
 
-    // 32bpp RGBA に変換
+    //RGBAに変換
     hr = converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA,
         WICBitmapDitherTypeNone, nullptr, 0.0,
         WICBitmapPaletteTypeCustom);
@@ -165,11 +155,12 @@ bool Texture::LoadTextureWIC(ID3D11Device* device,
         return false;
     }
 
-    // D3D11 テクスチャ 2D 作成
+    //D3D11テクスチャ2D作成
     D3D11_TEXTURE2D_DESC td = {};
     td.Width = w; td.Height = h;
     td.MipLevels = 1; td.ArraySize = 1;
-    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;     // ※必要なら UNORM_SRGB に変更可
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    //td.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;     //UNORM_SRGB に変更可
     td.SampleDesc.Count = 1;
     td.Usage = D3D11_USAGE_DEFAULT;
     td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -207,8 +198,8 @@ bool Texture::CreateDefaultSampler(ID3D11Device* device,
     *outSampler = nullptr;
 
     D3D11_SAMPLER_DESC sd = {};
-    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;              // 線形フィルタ
-    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_WRAP; // 端はリピート
+    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;              //線形フィルタ
+    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_WRAP; //端はリピート
     sd.ComparisonFunc = D3D11_COMPARISON_NEVER;
     sd.MinLOD = 0; sd.MaxLOD = D3D11_FLOAT32_MAX;
 
