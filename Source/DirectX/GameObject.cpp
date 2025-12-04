@@ -1,4 +1,4 @@
-#include "GameObject.h"
+#include "Source/DirectX/GameObject.h"
 using namespace DirectX;
 
 bool GameObject::Initialize(Model* model)
@@ -18,7 +18,7 @@ void GameObject::SetPosition(const XMFLOAT3& p)
 void GameObject::SetRotationEuler(const XMFLOAT3& rDegXYZ)
 {
     if (m_model) m_model->SetRotationEuler(rDegXYZ);
-    //角度の蓄積も同期（Zのみ）
+    // 角度蓄積も同期（Zのみ）
     m_angleDegZ = rDegXYZ.z;
 }
 
@@ -43,8 +43,8 @@ void GameObject::AddRotationZDeg(float deg)
 
 void GameObject::Update(const Input& /*input*/)
 {
-    //必要なら入力に応じた移動/回転/スケール変更をここに追加
-    //例：キーで位置変更・ボタンで拡大など
+    // 必要なら入力に応じた移動/回転/スケール変更などをここに追加
+    // 例：キーで位置変更・ボタンで拡大など
 }
 
 void GameObject::Render(ID3D11DeviceContext* ctx, const Camera& cam)

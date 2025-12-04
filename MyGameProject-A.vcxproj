@@ -147,10 +147,12 @@
     <ClInclude Include="MyGameProject-A.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="Source\DirectX\Camera.h" />
+    <ClInclude Include="Source\DirectX\CameraController.h" />
     <ClInclude Include="Source\DirectX\Direct3D.h" />
     <ClInclude Include="Source\DirectX\FBX.h" />
     <ClInclude Include="Source\DirectX\GameObject.h" />
     <ClInclude Include="Source\DirectX\Input.h" />
+    <ClInclude Include="Source\DirectX\Material.h" />
     <ClInclude Include="Source\DirectX\Model.h" />
     <ClInclude Include="Source\DirectX\Quad.h" />
     <ClInclude Include="Source\DirectX\SceneManager.h" />

@@ -1,12 +1,19 @@
-#include "Texture.h"
-#include <wincodec.h>
+#include "Source/DirectX/Texture.h"
+#include <wincodec.h>       // WIC
 #include <vector>
 #include <DirectXMath.h>
 #include <windows.h>
 #include <wrl/client.h>
 using Microsoft::WRL::ComPtr;
 
-//デバッグ出力
+//==================================================
+// Texture 実装
+// ・WIC で画像デコード → GUID_WICPixelFormat32bppRGBA へ変換
+// ・CopyPixels で RGBA メモリを取得
+// ・CreateTexture2D → CreateShaderResourceView で SRV作成
+// ・CreateSamplerState で線形フィルタ/Wrap のサンプラ作成
+//==================================================
+
 static void DBG(const wchar_t* msg) { OutputDebugStringW(msg); }
 
 bool Texture::Initialize(ID3D11Device* device, const wchar_t* path)
@@ -17,7 +24,7 @@ bool Texture::Initialize(ID3D11Device* device, const wchar_t* path)
 
 bool Texture::AddFromFile(ID3D11Device* device, const wchar_t* path)
 {
-    //アプリ全体で1回呼ぶ
+    // アプリ全体で1回呼ぶ想定だが、念のため
     (void)CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 
     ID3D11ShaderResourceView* srv = nullptr;
@@ -36,7 +43,7 @@ bool Texture::AddFromFile(ID3D11Device* device, const wchar_t* path)
     m_srvs.push_back(srv);
     m_samplers.push_back(smp);
 
-    //最初に追加されたときはアクティブを0
+    // 最初に追加されたときはアクティブを 0
     if (m_srvs.size() == 1) {
         m_active = 0;
     }
@@ -46,7 +53,7 @@ bool Texture::AddFromFile(ID3D11Device* device, const wchar_t* path)
 bool Texture::SetActive(int index)
 {
     if (index < 0 || index >= static_cast<int>(m_srvs.size())) {
-        return false; //範囲外
+        return false; // 範囲外
     }
     m_active = index;
     return true;
@@ -96,10 +103,10 @@ bool Texture::LoadTextureWIC(ID3D11Device* device,
     if (!device || !path || !outSrv) return false;
     *outSrv = nullptr;
 
-    ComPtr<IWICImagingFactory>     factory;
-    ComPtr<IWICBitmapDecoder>      decoder;
-    ComPtr<IWICBitmapFrameDecode>  frame;
-    ComPtr<IWICFormatConverter>    converter;
+    ComPtr<IWICImagingFactory>    factory;
+    ComPtr<IWICBitmapDecoder>     decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    ComPtr<IWICFormatConverter>   converter;
 
     HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr,
         CLSCTX_INPROC_SERVER,
@@ -129,7 +136,7 @@ bool Texture::LoadTextureWIC(ID3D11Device* device,
         return false;
     }
 
-    //RGBAに変換
+    // RGBA（32bpp）に変換
     hr = converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA,
         WICBitmapDitherTypeNone, nullptr, 0.0,
         WICBitmapPaletteTypeCustom);
@@ -146,7 +153,7 @@ bool Texture::LoadTextureWIC(ID3D11Device* device,
     }
 
     std::vector<uint8_t> pixels(w * h * 4);
-    const UINT stride = w * 4;
+    const UINT stride = w * 4; // RGBA → 1ピクセル4バイト
     hr = converter->CopyPixels(nullptr, stride,
         static_cast<UINT>(pixels.size()),
         pixels.data());
@@ -155,12 +162,12 @@ bool Texture::LoadTextureWIC(ID3D11Device* device,
         return false;
     }
 
-    //D3D11テクスチャ2D作成
+    // D3D11 テクスチャ2D作成
     D3D11_TEXTURE2D_DESC td = {};
     td.Width = w; td.Height = h;
     td.MipLevels = 1; td.ArraySize = 1;
     td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    //td.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;     //UNORM_SRGB に変更可
+    // td.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; // SRGBに変更可能（ガンマ考慮）
     td.SampleDesc.Count = 1;
     td.Usage = D3D11_USAGE_DEFAULT;
     td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
@@ -176,18 +183,23 @@ bool Texture::LoadTextureWIC(ID3D11Device* device,
         return false;
     }
 
-    // SRV 作成
+    // SRV 作成（ミップ1枚）
     D3D11_SHADER_RESOURCE_VIEW_DESC srvd = {};
     srvd.Format = td.Format;
     srvd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
     srvd.Texture2D.MostDetailedMip = 0;
     srvd.Texture2D.MipLevels = 1;
-
     hr = device->CreateShaderResourceView(tex.Get(), &srvd, outSrv);
     if (FAILED(hr) || !(*outSrv)) {
         DBG(L"[Texture] CreateShaderResourceView failed.\n");
         return false;
     }
+
+    // ※将来的にミップ生成を使う場合は：
+    //    - td.MipLevels = 0（全ミップ生成）
+    //    - SRV作成後にコンテキストで GenerateMips を呼ぶ
+    //    - テクスチャ作成時に D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET が必要
+
     return true;
 }
 
@@ -198,10 +210,11 @@ bool Texture::CreateDefaultSampler(ID3D11Device* device,
     *outSampler = nullptr;
 
     D3D11_SAMPLER_DESC sd = {};
-    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;              //線形フィルタ
-    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_WRAP; //端はリピート
+    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; // 線形フィルタ
+    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_WRAP; // 端はリピート
     sd.ComparisonFunc = D3D11_COMPARISON_NEVER;
-    sd.MinLOD = 0; sd.MaxLOD = D3D11_FLOAT32_MAX;
+    sd.MinLOD = 0;
+    sd.MaxLOD = D3D11_FLOAT32_MAX;
 
     HRESULT hr = device->CreateSamplerState(&sd, outSampler);
     return SUCCEEDED(hr) && (*outSampler != nullptr);

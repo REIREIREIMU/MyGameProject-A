@@ -1,19 +1,25 @@
-#pragma once
-#include "Source\\DirectX\\Input.h"
+ï»¿#pragma once
+#include "Source/DirectX/Input.h"
 #include <array>
 
+//==================================================
+// SceneManager
+// å½¹å‰²ï¼šã‚·ãƒ¼ãƒ³ï¼ˆTitle/Gameï¼‰ã®çŠ¶æ…‹ï¼ˆèƒŒæ™¯è‰²ãƒ»å›è»¢æœ‰ç„¡ãƒ»å›è»¢é€Ÿåº¦ï¼‰ã®ç®¡ç†ã¨é·ç§»
+// ãƒ»Title â†’ Enter ã§ Game
+// ãƒ»Game  â†’ Backspace ã¾ãŸã¯ 'B' ã§ Title
+//==================================================
 enum class SceneID
 {
-    Title,  //ƒ^ƒCƒgƒ‹•—ƒV[ƒ“i‰ñ“]‚È‚µAˆÃ‚ß‚Ì”wŒij
-    Game    //ƒQ[ƒ€•—ƒV[ƒ“i‰ñ“]‚ ‚èAÂ—Î‚Ì”wŒij
+    Title, // ã‚¿ã‚¤ãƒˆãƒ«é¢¨ã‚·ãƒ¼ãƒ³ï¼ˆå›è»¢ãªã—ã€æš—ã‚ã®èƒŒæ™¯ï¼‰
+    Game   // ã‚²ãƒ¼ãƒ é¢¨ã‚·ãƒ¼ãƒ³ï¼ˆå›è»¢ã‚ã‚Šã€é’ç·‘ã®èƒŒæ™¯ï¼‰
 };
 
-// ƒV[ƒ“‚Ì•\¦ƒpƒ‰ƒ[ƒ^
+// ã‚·ãƒ¼ãƒ³ã®è¡¨ç¤ºãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿
 struct SceneState
 {
-    float clearColor[4]; //”wŒiF RGBA
-    bool  rotate;        //‰ñ“]‚·‚é‚©
-    float rotateSpeed;   //‰ñ“]‘¬“xirotate‚ª—LŒø‚Ì‚İg—pj
+    float clearColor[4]; // èƒŒæ™¯è‰² RGBA
+    bool  rotate;        // å›è»¢ã™ã‚‹ã‹
+    float rotateSpeed;   // å›è»¢é€Ÿåº¦ï¼ˆrotate ãŒæœ‰åŠ¹æ™‚ã®ã¿ä½¿ç”¨ï¼‰
 };
 
 class SceneManager
@@ -22,23 +28,21 @@ public:
     SceneManager() = default;
     ~SceneManager() = default;
 
-    //‰Šú‰»
+    // åˆæœŸåŒ–ï¼šå„ã‚·ãƒ¼ãƒ³ã®æ—¢å®šçŠ¶æ…‹ã‚’ç”¨æ„
     bool Initialize();
 
-    //“ü—Í‚É‰‚¶‚ÄƒV[ƒ“‘JˆÚiTitle¨GameAGame¨Titlej
+    // å…¥åŠ›ã«å¿œã˜ã¦ã‚·ãƒ¼ãƒ³é·ç§»ï¼ˆTitleâ†”Gameï¼‰
     void Update(const Input& input);
 
-    //Œ»İƒV[ƒ“‚Ì•\¦ƒpƒ‰ƒ[ƒ^‚ğæ“¾
+    // ç¾åœ¨ã‚·ãƒ¼ãƒ³ã®è¡¨ç¤ºãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿å–å¾—
     const SceneState& GetState() const { return m_state[(int)m_current]; }
 
-    //–¾¦“I‚ÉƒV[ƒ“Ø‚è‘Ö‚¦
+    // æ˜ç¤ºçš„ã‚·ãƒ¼ãƒ³åˆ‡æ›¿
     void SwitchTo(SceneID id) { m_current = id; }
-
     SceneID GetCurrent() const { return m_current; }
 
 private:
-    SceneID m_current = SceneID::Title;  //‰Šú‚ÌƒV[ƒ“
-
-    //Title / Game ‚Ì2ƒV[ƒ“•ª‚Ìƒpƒ‰ƒ[ƒ^
+    SceneID m_current = SceneID::Title; // åˆæœŸã‚·ãƒ¼ãƒ³
+    // Title / Game ã®2ã‚·ãƒ¼ãƒ³åˆ†ã®ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿
     std::array<SceneState, 2> m_state{};
 };

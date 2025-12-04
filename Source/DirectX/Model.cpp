@@ -1,4 +1,4 @@
-#include "Model.h"
+#include "Source/DirectX/Model.h"
 using namespace DirectX;
 
 bool Model::Initialize(ID3D11Device* device, TexShader* shader, TransformCB* transformCB)
@@ -60,8 +60,7 @@ XMMATRIX Model::BuildWorld() const
     XMMATRIX Ry = XMMatrixRotationY(XMConvertToRadians(m_rotDeg.y));
     XMMATRIX Rz = XMMatrixRotationZ(XMConvertToRadians(m_rotDeg.z));
     XMMATRIX S = XMMatrixScaling(m_scale.x, m_scale.y, m_scale.z);
-
-    //回転は Z→Y→X の順で適用（必要なら順序は適宜変更）
+    // 回転は Z→Y→X の順で適用（必要なら順序を適宜変更）
     return S * (Rz * Ry * Rx) * T;
 }
 
@@ -69,7 +68,7 @@ void Model::BindTexturePS(ID3D11DeviceContext* ctx) const
 {
     if (!ctx) return;
 
-    //個別 SRV/Sampler がセットされていればそれを使う
+    // 個別 SRV/Sampler が設定されていればそれを使う
     if (m_srv || m_sampler)
     {
         ID3D11ShaderResourceView* srv = m_srv;
@@ -79,10 +78,10 @@ void Model::BindTexturePS(ID3D11DeviceContext* ctx) const
         return;
     }
 
-    //外部の Texture 管理を使う場合
+    // 外部の Texture 管理を使う場合
     if (m_texMgr && m_texIndex >= 0)
     {
-        //念のためアクティブを合わせる
+        // 念のためアクティブを合わせる
         const_cast<Texture*>(m_texMgr)->SetActive(m_texIndex);
         m_texMgr->BindPS(ctx, 0);
     }
@@ -92,21 +91,21 @@ void Model::Render(ID3D11DeviceContext* ctx, const Camera& cam)
 {
     if (!ctx || !m_shader || !m_cb) return;
 
-    //パイプライン
+    // パイプライン（IAの入力レイアウト、VS/PS）をセット
     m_shader->Set(ctx);
 
-    //WVPを更新
+    // WVP を更新（b0へ転置済み行列を送る）
     XMMATRIX world = BuildWorld();
     XMMATRIX view = cam.GetView();
     XMMATRIX proj = cam.GetProj();
     XMMATRIX wvp = world * view * proj;
     m_cb->Update(ctx, wvp);
-    m_cb->BindVS(ctx);
+    m_cb->BindVS(ctx); // b0
 
-    //テクスチャをPSへ
+    // テクスチャをPSへバインド
     BindTexturePS(ctx);
 
-    //メッシュ描画
+    // メッシュ描画
     switch (m_type)
     {
     case MeshType::Quad:
@@ -116,7 +115,7 @@ void Model::Render(ID3D11DeviceContext* ctx, const Camera& cam)
     case MeshType::FBX:
         if (m_fbxLoaded)
         {
-            //FBX は Bind がないのでそのままDraw
+            // FBX は Bind がないのでそのまま Draw
             m_fbx.Draw(ctx);
         }
         break;
@@ -125,7 +124,7 @@ void Model::Render(ID3D11DeviceContext* ctx, const Camera& cam)
 
 void Model::Release()
 {
-    // 所有しているメッシュを解放
+    // 所有メッシュの解放
     m_quad.Release();
     if (m_fbxLoaded)
     {
@@ -133,7 +132,7 @@ void Model::Release()
         m_fbxLoaded = false;
     }
 
-    //共有リソースは所有しないので触らない
+    // 共有リソースは所有しないので触らない
     m_shader = nullptr;
     m_cb = nullptr;
     m_texMgr = nullptr;
