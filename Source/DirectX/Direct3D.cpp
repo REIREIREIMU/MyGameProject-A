@@ -39,11 +39,20 @@ void Direct3D::RenderFrame()
     //シーン遷移
     m_scene.Update(m_input);
 
+    //背景色（SceneState）でクリア
+    const SceneState& st = m_scene.GetState();
+    m_context->ClearRenderTargetView(m_rtv, st.clearColor);
+ 
+    //カメラ更新（入力に応じて位置・向き）
+    m_camera.Update(m_input);
+
     //シーン既定でテクスチャを切替
-    if (m_scene.GetCurrent() == SceneID::Title)
+    if (m_scene.GetCurrent() == SceneID::Title) {
         m_textures.SetActive(m_texIdxTitle);
-    else
+    }
+    else {
         m_textures.SetActive(m_texIdxGame);
+    }
 
     //数字キーで任意切替（範囲チェックは Texture 内で実施）
     if (m_input.IsKeyUp('1')) m_textures.SetActive(0);
@@ -52,36 +61,21 @@ void Direct3D::RenderFrame()
     if (m_input.IsKeyUp('4')) m_textures.SetActive(3);
     if (m_input.IsKeyUp('5')) m_textures.SetActive(4);
 
-    //背景クリア（シーン状態から RGBA を取得）
-    const SceneState& st = m_scene.GetState();
-    m_context->ClearRenderTargetView(m_rtv, st.clearColor);
-    //深度バッファを使う場合はここで ClearDepthStencilView を行う
-
-    //カメラ更新（入力に応じて位置/向きを更新）
-    m_camera.Update(m_input);
-
-    //回転（シーンが回転指定なら進める）
+    //シーンの回転が有効なら、各 GameObject にZ回転を加算
     if (st.rotate) {
-        m_angle += st.rotateSpeed;
+
+        for (auto& obj : m_objects)
+        {
+            obj.AddRotationZRad(st.rotateSpeed); //radを度換算して内部角度へ
+        }
     }
 
-    //シーンに応じてModelにテクスチャを関連付け
-    if (m_scene.GetCurrent() == SceneID::Title) {
-        m_modelQuad.SetTexture(&m_textures, m_texIdxTitle);
+    //描画（GameObject 経由）
+    for (auto& obj : m_objects)
+    {
+        obj.Update(m_input);
+        obj.Render(m_context, m_camera);
     }
-    else {
-        m_modelFBX.SetTexture(&m_textures, m_texIdxGame);
-    }
-
-    //回転をModel側のワールドに反映（Z軸）
-    if (st.rotate) {
-        m_modelQuad.SetRotationEuler({ 0.0f, 0.0f, XMConvertToDegrees(m_angle) });
-        m_modelFBX.SetRotationEuler({ 0.0f, 0.0f, XMConvertToDegrees(m_angle) });
-    }
-
-    //Modelのみで描画
-    //m_modelQuad.Render(m_context, m_camera);
-    m_modelFBX.Render(m_context, m_camera);
 
     //バッファを表面に表示
     m_swapChain->Present(1, 0);
@@ -92,6 +86,7 @@ void Direct3D::Clear()
     //Modelの後始末
     m_modelQuad.Release();
     m_modelFBX.Release();
+    m_objects.clear();
 
     //共有リソースの後始末
     m_textures.Release();
@@ -222,6 +217,25 @@ bool Direct3D::InitEngineObjects()
     if (!m_modelFBX.LoadFBX(m_device, L"Assets\\model.fbx"))   return false;
     m_modelFBX.SetTexture(&m_textures, m_texIdxGame);
     m_modelFBX.SetPosition({ 0.0f, 0.0f, 0.5f });
+
+    //GameObject を生成して Model を紐付け
+    {
+        GameObject quadObj;
+        quadObj.Initialize(&m_modelQuad);
+        quadObj.SetName(L"Quad");
+        quadObj.SetEnabled(true);
+        //初期変換は Model 側に設定済みだが、必要ならここでも指定可能
+        //quadObj.SetPosition({ 0.0f, 0.0f, 0.0f });
+
+        GameObject fbxObj;
+        fbxObj.Initialize(&m_modelFBX);
+        fbxObj.SetName(L"FBX");
+        fbxObj.SetEnabled(true);
+        // fbxObj.SetPosition({ 0.0f, 0.0f, 0.5f });
+
+        m_objects.emplace_back(std::move(quadObj));
+        m_objects.emplace_back(std::move(fbxObj));
+    }
 
     return true;
 }

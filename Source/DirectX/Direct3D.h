@@ -10,6 +10,7 @@
 #include "Source/DirectX/Camera.h"        //View/Proj 行列の計算
 #include "Source/DirectX/SceneManager.h"  //背景色と回転速度などのシーン状態
 #include "Source/DirectX/Model.h"         //Quad / FBX を包むモデル描画ラッパ
+#include "Source/DirectX/GameObject.h"    //モデル参照＋更新＋描画の単位
 
 class Direct3D
 {
@@ -36,15 +37,20 @@ private:
     IDXGISwapChain* m_swapChain = nullptr;
     ID3D11RenderTargetView* m_rtv = nullptr;
    
-    // エンジン構成要素
+    //エンジン構成要素
     Texture       m_textures;
     TexShader     m_texShader;
     TransformCB   m_cb;
     Input         m_input;
     Camera        m_camera;
     SceneManager  m_scene;
+
+    //モデル（Model ラッパ）
     Model         m_modelQuad;
     Model         m_modelFBX;
+
+    //GameObjectの配列
+    std::vector<GameObject> m_objects;
 
     float m_angle = 0.0f;        //シーン用回転角
     int   m_texIdxTitle = 0;     //Title シーンのテクスチャ index
