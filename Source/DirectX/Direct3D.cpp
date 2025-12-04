@@ -34,6 +34,9 @@ bool Direct3D::Initialize(HWND hWnd, int width, int height)
 void Direct3D::RenderFrame()
 {
     // 1) 入力更新（毎フレーム）
+    m_timer.Tick();                   // 毎フレームの経過時間を更新
+    const double dt = m_timer.DeltaSeconds(); // 秒単位の deltaTime
+
     m_input.Update();
 
     // 2) 終了要求（ESC）
@@ -52,10 +55,8 @@ void Direct3D::RenderFrame()
     // DSV クリア
     m_context->ClearDepthStencilView(m_dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0); 
 
-    // 5) カメラ更新（★変更：CameraController経由）
-    //    既存の Camera::Update(input) は互換目的で残していますが、
-    //    責務分離のため今後はこちらを使用してください。
-    m_camCtl.Update(m_input, m_camera);
+    // 5) カメラ更新
+    m_camera.Update(m_input, static_cast<float>(dt));
 
     // 6) シーン既定でテクスチャ切替（Title/Game）
     if (m_scene.GetCurrent() == SceneID::Title) {
@@ -74,14 +75,17 @@ void Direct3D::RenderFrame()
 
     // 8) 回転が有効なら各 GameObject に Z回転を加算
     if (st.rotate) {
+        // 既存の rotateSpeed が「毎フレームの増分」なら角速度に読み替えるか、単純に dt を掛ける
+        // ここでは「毎フレームの増分」を秒ベースに拡張：radPerFrame → radPerSecond にするなら調整
+        m_angle += static_cast<float>(st.rotateSpeed * dt); // 角速度（rad/s）想定
         for (auto& obj : m_objects) {
-            obj.AddRotationZRad(st.rotateSpeed); // rad→deg変換して内部角度へ
+            obj.AddRotationZRad(static_cast<float>(st.rotateSpeed * dt));
         }
     }
-
+ 
     // 9) 描画（GameObject 経由）
     for (auto& obj : m_objects) {
-        obj.Update(m_input);
+        obj.Update(m_input , dt); // 必要に応じて dt を渡すように拡張
         obj.Render(m_context, m_camera);
     }
 

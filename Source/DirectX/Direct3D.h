@@ -10,6 +10,7 @@
 #include "Source/DirectX/SceneManager.h"    // 背景色・回転・シーン遷移管理
 #include "Source/DirectX/Model.h"           // Quad/FBX メッシュ描画ラッパ
 #include "Source/DirectX/GameObject.h"      // Model参照＋更新/描画単位
+#include "Source/DirectX/FrameTimer.h"      // 高精度タイマー
 
 // 入力とカメラ制御の責務分離
 #include "Source/DirectX/CameraController.h"   // 入力からカメラを更新
@@ -57,6 +58,7 @@ private:
     Input        m_input;       // キーボード入力
     Camera       m_camera;      // View/Proj 行列
     SceneManager m_scene;       // 背景色・回転・遷移
+    FrameTimer   m_timer;       // フレームタイマー
 
     // モデル
     Model m_modelQuad;          // Quadメッシュ（テクスチャ付き）

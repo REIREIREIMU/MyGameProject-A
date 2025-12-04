@@ -41,7 +41,7 @@ void GameObject::AddRotationZDeg(float deg)
         m_model->SetRotationEuler({ 0.0f, 0.0f, m_angleDegZ });
 }
 
-void GameObject::Update(const Input& /*input*/)
+void GameObject::Update(const Input& /*input*/, float deltaTime)
 {
     // 必要なら入力に応じた移動/回転/スケール変更などをここに追加
     // 例：キーで位置変更・ボタンで拡大など

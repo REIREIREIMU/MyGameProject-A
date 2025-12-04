@@ -22,7 +22,7 @@ public:
 
     // レガシー互換：入力に応じてカメラ更新（W/S/A/D/E/Q移動、←/→/↑/↓回転）
     //  ※今後は CameraController を推奨
-    void Update(const Input& input);
+    void Update(const Input& input, float deltaTime);
 
     // 行列取得
     DirectX::XMMATRIX GetView() const;
@@ -47,8 +47,12 @@ private:
     // 位置（初期：原点の少し手前）
     DirectX::XMFLOAT3 m_pos{ 0.0f, 0.0f, -2.0f };
 
+    // 速度（秒あたり）
+    float m_moveSpeed = 6.0f;                                    // m/s   (2.0f)
+    float m_rotateSpeed = DirectX::XMConvertToRadians(180.0f);   // rad/s (90.0f)
+
     // フレームあたりの移動量/回転量（簡易：フレーム依存）
-    float m_moveStep = 0.05f;                               // 移動ステップ
+    float m_moveStep = 0.02f;                                 // 移動ステップ
     float m_rotateStep = DirectX::XMConvertToRadians(1.5f);   // 回転ステップ
 
     // 透視投影パラメータ

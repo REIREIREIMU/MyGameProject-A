@@ -81,6 +81,9 @@
     <ClInclude Include="Source\DirectX\CameraController.h">
       <Filter>Source\DirectX\Engine%28H%29</Filter>
     </ClInclude>
+    <ClInclude Include="Source\DirectX\FrameTimer.h">
+      <Filter>Source\DirectX\Engine%28H%29</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="MyGameProject-A.cpp">

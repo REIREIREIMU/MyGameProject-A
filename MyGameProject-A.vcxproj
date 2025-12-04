@@ -150,6 +150,7 @@
     <ClInclude Include="Source\DirectX\CameraController.h" />
     <ClInclude Include="Source\DirectX\Direct3D.h" />
     <ClInclude Include="Source\DirectX\FBX.h" />
+    <ClInclude Include="Source\DirectX\FrameTimer.h" />
     <ClInclude Include="Source\DirectX\GameObject.h" />
     <ClInclude Include="Source\DirectX\Input.h" />
     <ClInclude Include="Source\DirectX\Material.h" />

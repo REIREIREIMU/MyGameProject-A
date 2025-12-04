@@ -41,7 +41,7 @@ public:
     void AddRotationZDeg(float deg); // 度数法の加算
 
     // 毎フレームの更新（必要なら入力に応じた挙動を追加）
-    void Update(const Input& input);
+    void Update(const Input& input, float deltaTime);
 
     // 描画
     void Render(ID3D11DeviceContext* ctx, const Camera& cam);
