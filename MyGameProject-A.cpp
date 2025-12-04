@@ -17,7 +17,9 @@
 #include "Source\\DirectX\\Input.h"         //キーボード入力クラス
 #include "Source\\DirectX\\Camera.h"        //カメラクラス
 #include "Source\\DirectX\\SceneManager.h"  //シーン管理
+
 #include "Source\\DirectX\\FBX.h"           //FBXクラス
+#include "Source\\DirectX\\Model.h"         //Modelクラス
 
 using namespace DirectX;
 
@@ -39,6 +41,8 @@ Input        g_Input;       //入力クラス
 Camera       g_Camera;      //カメラ（視点移動/回転）
 SceneManager g_Scene;       //シーン管理
 FBX          g_Model;       //メッシュ保持
+Model        g_ModelQuad;   //Modelラッパー（Quad用）
+Model        g_ModelFBX;    //Modelラッパー（FBX用）
 
 float g_Angle = 0.0f;           //回転角度
 
@@ -136,8 +140,6 @@ bool InitShaders()
 
         //テクスチャ読み込み（画像パスは任意に変更可）
         {
-            //if (!g_Textures.Initialize(g_Device, L"Assets\\sample.png")) return false;
-
             g_Textures.Release(); //念のため初期化
 
             //Title 用（1枚目）
@@ -149,17 +151,14 @@ bool InitShaders()
             g_TexIdxGame = 1;
 
             //追加のサンプル画像（数字キーで切替）
-            if (!g_Textures.AddFromFile(g_Device, L"Assets\\Stone_1.png")) return false; // index 2
-            if (!g_Textures.AddFromFile(g_Device, L"Assets\\Water.png")) return false; // index 3
-            if (!g_Textures.AddFromFile(g_Device, L"Assets\\Grass.png")) return false; // index 4
+            //if (!g_Textures.AddFromFile(g_Device, L"Assets\\Stone_1.png")) return false; // index 2
+            //if (!g_Textures.AddFromFile(g_Device, L"Assets\\Water.png")) return false; // index 3
+            //if (!g_Textures.AddFromFile(g_Device, L"Assets\\Grass.png")) return false; // index 4
 
             //既定は Title 用にしておく
             g_Textures.SetActive(g_TexIdxTitle);
 
         }
-
-        //矩形メッシュ
-        if (!g_Quad.Initialize(g_Device)) return false;
 
         //入力初期化
         if (!g_Input.Initialize(g_hWnd)) return false;
@@ -170,26 +169,30 @@ bool InitShaders()
         //シーンマネージャ初期化
         if (!g_Scene.Initialize()) return false;
 
+        //Quadモデル
+        if (!g_ModelQuad.Initialize(g_Device, &g_TexShader, &g_CB)) return false;
+        if (!g_ModelQuad.CreateQuad(g_Device)) return false;
+        
+        //Titleシーンで使っているテクスチャをQuadモデルに関連付け
+        g_ModelQuad.SetTexture(&g_Textures, g_TexIdxTitle);
 
-        //FBX 読み込み(マネージャ初期化)
-        if (!g_Model.Initialize()) return false;
+        //Quad を画面中央に、少し拡大
+        g_ModelQuad.SetPosition({ 0.0f, 0.0f, 0.0f });
+        g_ModelQuad.SetScale({ 1.2f, 1.2f, 1.2f });
 
-        //メッシュ読み込み
-        if (!g_Model.LoadMesh(g_Device, L"Assets\\model.fbx")) return false;
+        //FBXモデル
+        if (!g_ModelFBX.Initialize(g_Device, &g_TexShader, &g_CB)) return false;
+        if (!g_ModelFBX.LoadFBX(g_Device, L"Assets\\model.fbx")) return false;
+        
+        //FBXをGame 用のテクスチャで表示
+        g_ModelFBX.SetTexture(&g_Textures, g_TexIdxGame);
 
-        //FBX から最初の Diffuse テクスチャパスが見つかったら Texture に追加（任意）
-        std::wstring fbxTex = g_Model.GetFirstDiffuseTexturePath();
-        if (!fbxTex.empty()) {
-            //既に Title / Game / 追加分を読み込んでいる想定。さらに FBX のテクスチャを追加。
-            //例：数字キー 6 で FBX のテクスチャに切り替える（SetActive(5)）
-            g_Textures.AddFromFile(g_Device, fbxTex.c_str());
-        }
+        //FBXを少し手前に配置
+        g_ModelFBX.SetPosition({ 0.0f, 0.0f, 0.5f });
 
     }
     
-
     return true;
-
 }
 
 
@@ -216,14 +219,11 @@ void RenderFrame()
         g_Textures.SetActive(g_TexIdxGame);
 
     //数字キーで任意切替（範囲チェックは SetActive 内部で実施）
-    if (g_Input.IsKeyUp('1')) g_Textures.SetActive(0);
-    if (g_Input.IsKeyUp('2')) g_Textures.SetActive(1);
-    if (g_Input.IsKeyUp('3')) g_Textures.SetActive(2);
-    if (g_Input.IsKeyUp('4')) g_Textures.SetActive(3);
-    if (g_Input.IsKeyUp('5')) g_Textures.SetActive(4);
-
-    //PS に現在アクティブの SRV／Sampler をバインド（slot 0）
-    g_Textures.BindPS(g_Context, 0);
+    //if (g_Input.IsKeyUp('1')) g_Textures.SetActive(0);
+    //if (g_Input.IsKeyUp('2')) g_Textures.SetActive(1);
+    //if (g_Input.IsKeyUp('3')) g_Textures.SetActive(2);
+    //if (g_Input.IsKeyUp('4')) g_Textures.SetActive(3);
+    //if (g_Input.IsKeyUp('5')) g_Textures.SetActive(4);
 
     //現在シーンの描画パラメータを取得
     const SceneState& st = g_Scene.GetState();
@@ -239,33 +239,24 @@ void RenderFrame()
         g_Angle += st.rotateSpeed;
     }
 
-    //行列を作成（回転 + カメラ操作）
-    XMMATRIX world = XMMatrixRotationZ(g_Angle);     //Z軸回転
+    //シーンに応じてModelにテクスチャを関連付け
+    if (g_Scene.GetCurrent() == SceneID::Title) {
+        g_ModelQuad.SetTexture(&g_Textures, g_TexIdxTitle);
+    }
+    else {
+        g_ModelFBX.SetTexture(&g_Textures, g_TexIdxGame);
+    }
 
-    XMMATRIX view = g_Camera.GetView();
-    XMMATRIX proj = g_Camera.GetProj(); //正射影
+    //回転をModel側のワールドに反映
+    if (st.rotate) {
+        //Z軸回転を反映
+        g_ModelQuad.SetRotationEuler({ 0.0f, 0.0f, XMConvertToDegrees(g_Angle) });
+        g_ModelFBX.SetRotationEuler({ 0.0f, 0.0f, XMConvertToDegrees(g_Angle) });
+    }
 
-    XMMATRIX wvp = world * view * proj;
-
-    //定数バッファ更新（転置して送る）
-    g_CB.Update(g_Context, wvp);
-
-    //パイプライン構築（テクスチャ用の VS/PS とレイアウトをセット）
-    g_TexShader.Set(g_Context);
-    g_CB.BindVS(g_Context);
-
-    //テクスチャとサンプラをPSにバインド
-    ID3D11ShaderResourceView* srv = g_Textures.GetSRV();
-    ID3D11SamplerState* smp = g_Textures.GetSampler();
-    g_Context->PSSetShaderResources(0, 1, &srv);
-    g_Context->PSSetSamplers(0, 1, &smp);
-
-    //矩形メッシュをIAへセットして描画
-    g_Quad.Bind(g_Context);
-    g_Quad.Draw(g_Context);
-
-    //FBX メッシュの描画
-    g_Model.Draw(g_Context);
+    //パイプラインは Model::Render 内で TexShader/CB を使う前提
+    //g_ModelQuad.Render(g_Context, g_Camera);
+    g_ModelFBX.Render(g_Context, g_Camera);
 
     //バッファを表面に表示
     g_SwapChain->Present(1, 0);
@@ -276,8 +267,9 @@ void RenderFrame()
 void Clear()
 {
     //表示オブジェクトの解放
+    g_ModelQuad.Release();
+    g_ModelFBX.Release();
     g_Textures.Release();
-    g_Quad.Release();
     g_TexShader.Release();
     g_CB.Release();
 
