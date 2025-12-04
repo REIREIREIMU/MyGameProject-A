@@ -46,6 +46,10 @@ private:
     IDXGISwapChain* m_swapChain = nullptr;
     ID3D11RenderTargetView* m_rtv = nullptr;
 
+    // 深度ステンシル
+    ID3D11Texture2D* m_depthTex = nullptr;      // DepthStencil テクスチャ
+    ID3D11DepthStencilView* m_dsv = nullptr;    // DepthStencil View
+
     // エンジン要素
     Texture      m_textures;    // 複数SRV/Sampler管理＋アクティブ切替
     TexShader    m_texShader;   // BasicShader.hlsl対応（VSTex/PSTex）
@@ -73,6 +77,9 @@ private:
     bool CreateDeviceAndSwapChain();
     bool CreateRenderTarget();
     void SetViewport();
+
+    // DSV 作成ヘルパー
+    bool CreateDepthStencil();                       // Depth/Stencil 作成
 
     // シェーダ／CB／テクスチャ／モデルの初期化
     bool InitEngineObjects();

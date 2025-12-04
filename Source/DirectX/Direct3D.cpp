@@ -20,6 +20,8 @@ bool Direct3D::Initialize(HWND hWnd, int width, int height)
     // BackBuffer→RTV作成、OMSetRenderTargets設定
     if (!CreateRenderTarget()) return false;
 
+    if (!CreateDepthStencil())       return false;
+
     // ビューポート設定（画面全体）
     SetViewport();
 
@@ -46,6 +48,9 @@ void Direct3D::RenderFrame()
     // 4) 背景クリア（SceneState）
     const SceneState& st = m_scene.GetState();
     m_context->ClearRenderTargetView(m_rtv, st.clearColor);
+
+    // DSV クリア
+    m_context->ClearDepthStencilView(m_dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0); 
 
     // 5) カメラ更新（★変更：CameraController経由）
     //    既存の Camera::Update(input) は互換目的で残していますが、
@@ -103,7 +108,7 @@ void Direct3D::Clear()
     if (m_device) { m_device->Release();   m_device = nullptr; }
 
     // 深度ステンシル（DSV）を作成した場合はここで解放
-    // if (m_dsv) { m_dsv->Release(); m_dsv = nullptr; }
+    if (m_dsv) { m_dsv->Release(); m_dsv = nullptr; }
 
     CoUninitialize(); // WICなどCOM終了
 }
@@ -167,6 +172,36 @@ void Direct3D::SetViewport()
     vp.MinDepth = 0.0f;
     vp.MaxDepth = 1.0f;
     m_context->RSSetViewports(1, &vp);
+}
+
+bool Direct3D::CreateDepthStencil()
+{
+    // DepthStencil テクスチャ
+    D3D11_TEXTURE2D_DESC dtd{};
+    dtd.Width = m_width;
+    dtd.Height = m_height;
+    dtd.MipLevels = 1;
+    dtd.ArraySize = 1;
+    dtd.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+    dtd.SampleDesc.Count = 1;
+    dtd.Usage = D3D11_USAGE_DEFAULT;
+    dtd.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+
+    HRESULT hr = m_device->CreateTexture2D(&dtd, nullptr, &m_depthTex);
+    if (FAILED(hr) || !m_depthTex) return false;
+
+    // DSV
+    D3D11_DEPTH_STENCIL_VIEW_DESC dsvd{};
+    dsvd.Format = dtd.Format;
+    dsvd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+    dsvd.Texture2D.MipSlice = 0;
+
+    hr = m_device->CreateDepthStencilView(m_depthTex, &dsvd, &m_dsv);
+    if (FAILED(hr) || !m_dsv) return false;
+
+    // OM に RTV+DSV をセット
+    m_context->OMSetRenderTargets(1, &m_rtv, m_dsv);
+    return true;
 }
 
 bool Direct3D::InitEngineObjects()
@@ -235,7 +270,7 @@ bool Direct3D::InitEngineObjects()
         fbxObj.SetPosition({ 0.0f, 0.0f, 0.5f });
 
         // 例：Quad の描画を有効にする場合は以下を有効化
-        // m_objects.emplace_back(std::move(quadObj));
+        //m_objects.emplace_back(std::move(quadObj));
         m_objects.emplace_back(std::move(fbxObj));
     }
 
