@@ -147,6 +147,7 @@
     <ClInclude Include="MyGameProject-A.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="Source\DirectX\Camera.h" />
+    <ClInclude Include="Source\DirectX\Direct3D.h" />
     <ClInclude Include="Source\DirectX\FBX.h" />
     <ClInclude Include="Source\DirectX\Input.h" />
     <ClInclude Include="Source\DirectX\Model.h" />
@@ -160,6 +161,7 @@
   <ItemGroup>
     <ClCompile Include="MyGameProject-A.cpp" />
     <ClCompile Include="Source\DirectX\Camera.cpp" />
+    <ClCompile Include="Source\DirectX\Direct3D.cpp" />
     <ClCompile Include="Source\DirectX\FBX.cpp" />
     <ClCompile Include="Source\DirectX\Input.cpp" />
     <ClCompile Include="Source\DirectX\Model.cpp" />

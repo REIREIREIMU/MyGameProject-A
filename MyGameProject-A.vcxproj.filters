@@ -69,6 +69,9 @@
     <ClInclude Include="Source\DirectX\Model.h">
       <Filter>Source\DirectX\Engine%28H%29</Filter>
     </ClInclude>
+    <ClInclude Include="Source\DirectX\Direct3D.h">
+      <Filter>Source\DirectX\Engine%28H%29</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="MyGameProject-A.cpp">
@@ -99,6 +102,9 @@
       <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
     </ClCompile>
     <ClCompile Include="Source\DirectX\Model.cpp">
+      <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\DirectX\Direct3D.cpp">
       <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
     </ClCompile>
   </ItemGroup>
