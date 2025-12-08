@@ -10,7 +10,6 @@
 #include "Source/DirectX/Texture.h"        // 画像読み込み + SRV/Sampler
 #include "Source/DirectX/Input.h"          // キーボード入力
 #include "Source/DirectX/Camera.h"         // View/Proj 行列
-#include "Source/DirectX/SceneManager.h"   // 背景色・回転・シーン遷移
 #include "Source/DirectX/Model.h"          // Quad/FBX メッシュ描画ラッパ
 #include "Source/DirectX/GameObject.h"     // Model参照＋更新/描画単位
 #include "Source/DirectX/FrameTimer.h"     // 高精度タイマー
@@ -26,7 +25,7 @@
 // 入力とカメラ制御の責務分離（統合版）
 #include "Source/DirectX/CameraController.h" // Free/Orbit を統合
 
-//　ゲーム側
+// ゲーム側統合
 #include "Source/Game/GameApp.h"
 
 //==================================================
@@ -68,7 +67,6 @@ private:
     TransformCB m_cb;         // b0: WVP+World を送る
     Input       m_input;
     Camera      m_camera;
-    SceneManager m_scene;
     FrameTimer  m_timer;
     SimpleHUD   m_hud;
     SkinShader  m_skin;

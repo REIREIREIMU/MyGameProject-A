@@ -160,7 +160,6 @@
     <ClInclude Include="Source\DirectX\PhysicsWorld.h" />
     <ClInclude Include="Source\DirectX\Quad.h" />
     <ClInclude Include="Source\DirectX\RenderStateMG.h" />
-    <ClInclude Include="Source\DirectX\SceneManager.h" />
     <ClInclude Include="Source\DirectX\SimpleHUD.h" />
     <ClInclude Include="Source\DirectX\SkinnedModel.h" />
     <ClInclude Include="Source\DirectX\SkinShader.h" />
@@ -193,7 +192,6 @@
     <ClCompile Include="Source\DirectX\PhysicsWorld.cpp" />
     <ClCompile Include="Source\DirectX\Quad.cpp" />
     <ClCompile Include="Source\DirectX\RenderStateMG.cpp" />
-    <ClCompile Include="Source\DirectX\SceneManager.cpp" />
     <ClCompile Include="Source\DirectX\SimpleHUD.cpp" />
     <ClCompile Include="Source\DirectX\SkinnedModel.cpp" />
     <ClCompile Include="Source\DirectX\SkinShader.cpp" />

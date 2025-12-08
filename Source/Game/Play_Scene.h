@@ -2,11 +2,11 @@
 #include "Source/Game/GameSceneBase.h"
 #include "Source/Game/GameSceneState.h"
 //==================================================
-// Scene_Play（プレイ）
+// Play_Scene（プレイ）
 // 役割：実際のゲームプレイ。'C' で Clear、'O' で GameOver、'B' で Select。
 // 表示：緑系背景、回転あり（中程度）。
 //==================================================
-class Scene_Play : public GameSceneBase
+class Play_Scene : public GameSceneBase
 {
 public:
     const wchar_t* Name() const override { return L"Play"; }

@@ -2,11 +2,11 @@
 #include "Source/Game/GameSceneBase.h"
 #include "Source/Game/GameSceneState.h"
 //==================================================
-// Scene_GameOver（ゲームオーバー）
+// GameOver_Scene（ゲームオーバー）
 // 役割：リトライ選択の仮画面。Enter で Title へ。
 // 表示：赤系背景、回転なし。
 //==================================================
-class Scene_GameOver : public GameSceneBase
+class GameOver_Scene : public GameSceneBase
 {
 public:
     const wchar_t* Name() const override { return L"GameOver"; }

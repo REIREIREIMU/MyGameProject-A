@@ -40,10 +40,7 @@ void Direct3D::RenderFrame()
         return;
     }
 
-    // 3) シーン更新（Enter→Game、Backspace/B→Title）
-    //m_scene.Update(m_input);
-    
-    // ゲーム側シーン更新（入力・時間）
+    // 3) ゲーム側シーン更新（入力・時間）
     m_game.Update(m_input, dt);
 
     // 4) 背景クリア
@@ -62,15 +59,14 @@ void Direct3D::RenderFrame()
     // m_camCtl.UpdateFree(m_input, m_camera);
 
     // 6) シーン既定でテクスチャ切替
-    if (m_scene.GetCurrent() == SceneID::Title) { m_textures.SetActive(m_texIdxTitle); }
-    else { m_textures.SetActive(m_texIdxGame); }
-
-    // 任意切替（数字キー）
-    if (m_input.IsKeyUp('1')) m_textures.SetActive(0);
-    if (m_input.IsKeyUp('2')) m_textures.SetActive(1);
-    if (m_input.IsKeyUp('3')) m_textures.SetActive(2);
-    if (m_input.IsKeyUp('4')) m_textures.SetActive(3);
-    if (m_input.IsKeyUp('5')) m_textures.SetActive(4);
+    switch (m_game.Scene().GetCurrent())
+    {
+    case GameSceneID::Title:    m_textures.SetActive(m_texIdxTitle); break;
+    case GameSceneID::Select:   m_textures.SetActive(m_texIdxGame);  break;
+    case GameSceneID::Play:     m_textures.SetActive(m_texIdxGame);  break;
+    case GameSceneID::Clear:    m_textures.SetActive(m_texIdxTitle); break;
+    case GameSceneID::GameOver: m_textures.SetActive(m_texIdxTitle); break;
+    }
 
     // 7) 回転（有効なら各オブジェクトへ Z 回転を加算）
     if (gst.rotate)
@@ -87,7 +83,7 @@ void Direct3D::RenderFrame()
         wchar_t buf[256];
         swprintf_s(buf, L"FPS: %.1f", dt > 0.0 ? (1.0 / dt) : 0.0);
         m_hud.AddLine(buf);
-        m_hud.AddLine(m_scene.GetCurrent() == SceneID::Title ? L"Scene: Title" : L"Scene: Game");
+
         auto camPos = m_camera.GetPosition();
         swprintf_s(buf, L"Camera: (%.2f, %.2f, %.2f)", camPos.x, camPos.y, camPos.z);
         m_hud.AddLine(buf);
@@ -250,7 +246,8 @@ bool Direct3D::InitEngineObjects()
     if (!m_camera.Initialize(Aspect())) return false;
 
     // シーン管理初期化（背景色/回転速度など）
-    if (!m_scene.Initialize()) return false;
+    //if (!m_scene.Initialize()) return false;
+    if(!m_game.Initialize()) return false;
 
     // Quad モデル（Model 経由）
     if (!m_modelQuad.Initialize(m_device, &m_texShader, &m_cb)) return false; 

@@ -8,11 +8,11 @@
 bool GameSceneManager::Initialize()
 {
     m_scenes.clear();
-    m_scenes.emplace(GameSceneID::Title, std::make_unique<Scene_Title>());
-    m_scenes.emplace(GameSceneID::Select, std::make_unique<Scene_Select>());
-    m_scenes.emplace(GameSceneID::Play, std::make_unique<Scene_Play>());
-    m_scenes.emplace(GameSceneID::Clear, std::make_unique<Scene_Clear>());
-    m_scenes.emplace(GameSceneID::GameOver, std::make_unique<Scene_GameOver>());
+    m_scenes.emplace(GameSceneID::Title, std::make_unique<Title_Scene>());
+    m_scenes.emplace(GameSceneID::Select, std::make_unique<Select_Scene>());
+    m_scenes.emplace(GameSceneID::Play, std::make_unique<Play_Scene>());
+    m_scenes.emplace(GameSceneID::Clear, std::make_unique<Clear_Scene>());
+    m_scenes.emplace(GameSceneID::GameOver, std::make_unique<GameOver_Scene>());
     m_current = GameSceneID::Title;
     if (auto* s = m_scenes[m_current].get()) s->OnEnter();
     return true;
