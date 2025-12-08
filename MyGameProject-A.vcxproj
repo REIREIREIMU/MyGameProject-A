@@ -167,6 +167,17 @@
     <ClInclude Include="Source\DirectX\TexShader.h" />
     <ClInclude Include="Source\DirectX\Texture.h" />
     <ClInclude Include="Source\DirectX\TransformCB.h" />
+    <ClInclude Include="Source\Game\GameApp.h" />
+    <ClInclude Include="Source\Game\GameDirector.h" />
+    <ClInclude Include="Source\Game\GameOver_Scene.h" />
+    <ClInclude Include="Source\Game\GameSceneBase.h" />
+    <ClInclude Include="Source\Game\GameSceneID.h" />
+    <ClInclude Include="Source\Game\GameSceneManager.h" />
+    <ClInclude Include="Source\Game\GameSceneState.h" />
+    <ClInclude Include="Source\Game\Play_Scene.h" />
+    <ClInclude Include="Source\Game\Clear_Scene.h" />
+    <ClInclude Include="Source\Game\Select_Scene.h" />
+    <ClInclude Include="Source\Game\Title_Scene.h" />
     <ClInclude Include="targetver.h" />
   </ItemGroup>
   <ItemGroup>
@@ -189,6 +200,12 @@
     <ClCompile Include="Source\DirectX\TexShader.cpp" />
     <ClCompile Include="Source\DirectX\Texture.cpp" />
     <ClCompile Include="Source\DirectX\TransformCB.cpp" />
+    <ClCompile Include="Source\Game\GameOver_Scene.cpp" />
+    <ClCompile Include="Source\Game\GameSceneManager.cpp" />
+    <ClCompile Include="Source\Game\Play_Scene.cpp" />
+    <ClCompile Include="Source\Game\Clear_Scene.cpp" />
+    <ClCompile Include="Source\Game\Select_Scene.cpp" />
+    <ClCompile Include="Source\Game\Title_Scene.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="MyGameProject-A.rc" />

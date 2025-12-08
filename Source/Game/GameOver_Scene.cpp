@@ -1,0 +1,14 @@
+#include "Source/Game/GameOver_Scene.h"
+
+void Scene_GameOver::Update(const Input& input, double /*dt*/)
+{
+    (void)input;
+}
+
+GameSceneState Scene_GameOver::GetState() const
+{
+    GameSceneState st{};
+    st.clearColor[0] = 0.30f; st.clearColor[1] = 0.05f; st.clearColor[2] = 0.05f; st.clearColor[3] = 1.0f; // ê‘ån
+    st.rotate = false; st.rotateSpeed = 0.0f;
+    return st;
+}

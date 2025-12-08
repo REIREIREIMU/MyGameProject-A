@@ -25,6 +25,10 @@
 
 // 入力とカメラ制御の責務分離（統合版）
 #include "Source/DirectX/CameraController.h" // Free/Orbit を統合
+
+//　ゲーム側
+#include "Source/Game/GameApp.h"
+
 //==================================================
 // Direct3D
 // 役割：D3D11の初期化/フレーム描画/後始末
@@ -85,6 +89,8 @@ private:
     float m_angle = 0.0f;   // 旧回転角（保持）
     int   m_texIdxTitle = 0;
     int   m_texIdxGame = 1;
+
+    GameApp m_game; // ゲーム側シーン管理（Title/Select/Play/Clear/GameOver）
 
     // カメラ制御（統合）
     CameraController m_camCtl;

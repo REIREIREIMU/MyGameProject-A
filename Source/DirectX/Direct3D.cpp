@@ -22,6 +22,7 @@ bool Direct3D::Initialize(HWND hWnd, int width, int height)
     if (!m_states.Initialize(m_device)) return false;
 
     m_hud.Initialize(m_hWnd);
+    m_game.Initialize();
     return true;
 }
 
@@ -40,11 +41,14 @@ void Direct3D::RenderFrame()
     }
 
     // 3) シーン更新（Enter→Game、Backspace/B→Title）
-    m_scene.Update(m_input);
+    //m_scene.Update(m_input);
+    
+    // ゲーム側シーン更新（入力・時間）
+    m_game.Update(m_input, dt);
 
     // 4) 背景クリア
-    const SceneState& st = m_scene.GetState();
-    m_context->ClearRenderTargetView(m_rtv, st.clearColor);
+    GameSceneState gst = m_game.Scene().GetState();
+    m_context->ClearRenderTargetView(m_rtv, gst.clearColor);
     m_context->ClearDepthStencilView(m_dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
 
     // 不透明描画ステート
@@ -69,12 +73,12 @@ void Direct3D::RenderFrame()
     if (m_input.IsKeyUp('5')) m_textures.SetActive(4);
 
     // 7) 回転（有効なら各オブジェクトへ Z 回転を加算）
-    if (st.rotate)
+    if (gst.rotate)
     {
-        m_angle += static_cast<float>(st.rotateSpeed * dt);
+        m_angle += static_cast<float>(gst.rotateSpeed * dt);
         for (auto& obj : m_objects)
         {
-            obj.AddRotationZRad(static_cast<float>(st.rotateSpeed * dt));
+            obj.AddRotationZRad(static_cast<float>(gst.rotateSpeed * dt));
         }
     }
 
@@ -87,6 +91,10 @@ void Direct3D::RenderFrame()
         auto camPos = m_camera.GetPosition();
         swprintf_s(buf, L"Camera: (%.2f, %.2f, %.2f)", camPos.x, camPos.y, camPos.z);
         m_hud.AddLine(buf);
+
+        swprintf_s(buf, L"Scene: %s", m_game.Scene().CurrentName());
+        m_hud.AddLine(buf);
+
     }
 
     // 8) 描画（GameObject 経由）
@@ -214,10 +222,10 @@ bool Direct3D::CreateDepthStencil()
 bool Direct3D::InitEngineObjects()
 {
     // シェーダ（BasicShader.hlsl の VSTex/PSTex）
-    if (!m_texShader.Initialize(m_device, L"Shader\\BasicShader.hlsl")) return false; // [2](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.h)
+    if (!m_texShader.Initialize(m_device, L"Shader\\BasicShader.hlsl")) return false; 
 
     // 行列定数バッファ（b0）
-    if (!m_cb.Initialize(m_device)) return false; // [2](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.h)
+    if (!m_cb.Initialize(m_device)) return false; 
 
     // テクスチャ群の読み込み
     {
@@ -226,34 +234,34 @@ bool Direct3D::InitEngineObjects()
         if (!m_textures.Initialize(m_device, L"Assets\\Dirt.png")) return false;
         m_texIdxTitle = 0;
         // Game 用（2枚目）
-        if (!m_textures.AddFromFile(m_device, L"Assets\\Default_bs.png")) return false;
+        if (!m_textures.AddFromFile(m_device, L"Assets\\Stone_2.png")) return false;
         m_texIdxGame = 1;
         // 追加サンプル画像（数字キーで切替）
         if (!m_textures.AddFromFile(m_device, L"Assets\\Stone_1.png")) return false; // idx=2
         if (!m_textures.AddFromFile(m_device, L"Assets\\Water.png"))   return false; // idx=3
         if (!m_textures.AddFromFile(m_device, L"Assets\\Grass.png"))   return false; // idx=4
         m_textures.SetActive(m_texIdxTitle);
-    } // [2](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.h)[3](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/MyGameProject-A.cpp)
+    } 
 
     // 入力初期化
-    if (!m_input.Initialize(m_hWnd)) return false; // [3](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/MyGameProject-A.cpp)
+    if (!m_input.Initialize(m_hWnd)) return false; 
 
     // カメラ初期化（ウィンドウのアスペクト比）
-    if (!m_camera.Initialize(Aspect())) return false; // [1](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.cpp)
+    if (!m_camera.Initialize(Aspect())) return false;
 
     // シーン管理初期化（背景色/回転速度など）
-    if (!m_scene.Initialize()) return false; // [3](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/MyGameProject-A.cpp)[2](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.h)
+    if (!m_scene.Initialize()) return false;
 
     // Quad モデル（Model 経由）
-    if (!m_modelQuad.Initialize(m_device, &m_texShader, &m_cb)) return false; // [1](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.cpp)
-    if (!m_modelQuad.CreateQuad(m_device))                      return false; // [3](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/MyGameProject-A.cpp)
+    if (!m_modelQuad.Initialize(m_device, &m_texShader, &m_cb)) return false; 
+    if (!m_modelQuad.CreateQuad(m_device))                      return false;
     m_modelQuad.SetTexture(&m_textures, m_texIdxTitle);
     m_modelQuad.SetPosition({ 0.0f, 0.0f, 0.0f });
     m_modelQuad.SetScale({ 1.2f, 1.2f, 1.0f });
 
     // FBX モデル（Model 経由）
-    if (!m_modelFBX.Initialize(m_device, &m_texShader, &m_cb)) return false; // [1](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.cpp)
-    if (!m_modelFBX.LoadFBX(m_device, L"Assets\\model.fbx"))   return false; // [1](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.cpp)
+    if (!m_modelFBX.Initialize(m_device, &m_texShader, &m_cb)) return false; 
+    if (!m_modelFBX.LoadFBX(m_device, L"Assets\\model.fbx"))   return false;
     m_modelFBX.SetTexture(&m_textures, m_texIdxGame);
     m_modelFBX.SetPosition({ 0.0f, 0.0f, 0.5f });
 
@@ -265,12 +273,12 @@ bool Direct3D::InitEngineObjects()
         fbxObj.SetEnabled(true);
         fbxObj.SetPosition({ 0.0f, 0.0f, 0.5f });
         m_objects.emplace_back(std::move(fbxObj));
-    } // [3](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/MyGameProject-A.cpp)[2](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.h)
+    } 
 
     // 物理の初期化（簡易）：FBX の AABB などを登録想定
     m_physics.Initialize();
     // 例：中心(0,0,0.5)、サイズ(1,1,1) の AABB を追加
-    m_physics.AddStaticAABB({ -0.5f, -0.5f, 0.0f }, { 0.5f, 0.5f, 1.0f }); // [2](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.h)[1](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.cpp)
+    m_physics.AddStaticAABB({ -0.5f, -0.5f, 0.0f }, { 0.5f, 0.5f, 1.0f }); 
 
     return true;
 }

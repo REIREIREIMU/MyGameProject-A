@@ -22,8 +22,8 @@ void SimpleHUD::Render()
 {
     if (!m_hWnd) return;
 
-    PAINTSTRUCT ps{};
-    HDC hdc = BeginPaint(m_hWnd, &ps);
+    // WM_PAINT とは無関係に即時描画するため GetDC を使用
+    HDC hdc = GetDC(m_hWnd);
     if (!hdc) return;
 
     RECT rc{};
@@ -39,7 +39,9 @@ void SimpleHUD::Render()
         DrawTextW(hdc, s.c_str(), -1, &lineRect, DT_LEFT | DT_TOP | DT_SINGLELINE);
         y += 20;
     }
-    EndPaint(m_hWnd, &ps);
+    // 即時描画の後は DC を必ず解放
+    ReleaseDC(m_hWnd, hdc);
 
+    // 次フレームへ向けて行をクリア
     m_lines.clear();
 }
