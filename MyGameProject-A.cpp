@@ -3,6 +3,8 @@
 #include <windows.h>
 #include "Source/DirectX/Direct3D.h" // 描画関連はDirect3Dクラスへ委譲
 
+Direct3D* g_pD3D = nullptr; // グローバルポインタ（WndProcから呼ぶため）
+
 //==================================================
 // ウィンドウプロシージャ（メッセージ処理関数）
 // ・最小限（WM_DESTROYでPostQuitMessage）
@@ -11,6 +13,14 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
     switch (message)
     {
+    case WM_SIZE:
+        if (g_pD3D)
+        {
+            UINT w = LOWORD(lParam);
+            UINT h = HIWORD(lParam);
+            g_pD3D->Resize(w, h); // リサイズ
+        }
+        break;
     case WM_DESTROY:
         PostQuitMessage(0); // アプリ終了要求
         break;
@@ -37,6 +47,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow)
 
     // 3. Direct3D 初期化
     Direct3D d3d;
+    g_pD3D = &d3d; // WndProcから参照
+
     if (!d3d.Initialize(hWnd, 1080, 720)) return 0;
 
     ShowWindow(hWnd, nCmdShow);

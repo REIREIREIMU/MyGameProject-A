@@ -146,6 +146,8 @@
     <ClInclude Include="framework.h" />
     <ClInclude Include="MyGameProject-A.h" />
     <ClInclude Include="Resource.h" />
+    <ClInclude Include="Source\DirectX\Animator.h" />
+    <ClInclude Include="Source\DirectX\BonesCB.h" />
     <ClInclude Include="Source\DirectX\Camera.h" />
     <ClInclude Include="Source\DirectX\CameraController.h" />
     <ClInclude Include="Source\DirectX\Direct3D.h" />
@@ -155,8 +157,13 @@
     <ClInclude Include="Source\DirectX\Input.h" />
     <ClInclude Include="Source\DirectX\Material.h" />
     <ClInclude Include="Source\DirectX\Model.h" />
+    <ClInclude Include="Source\DirectX\PhysicsWorld.h" />
     <ClInclude Include="Source\DirectX\Quad.h" />
+    <ClInclude Include="Source\DirectX\RenderStateMG.h" />
     <ClInclude Include="Source\DirectX\SceneManager.h" />
+    <ClInclude Include="Source\DirectX\SimpleHUD.h" />
+    <ClInclude Include="Source\DirectX\SkinnedModel.h" />
+    <ClInclude Include="Source\DirectX\SkinShader.h" />
     <ClInclude Include="Source\DirectX\TexShader.h" />
     <ClInclude Include="Source\DirectX\Texture.h" />
     <ClInclude Include="Source\DirectX\TransformCB.h" />
@@ -164,14 +171,21 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="MyGameProject-A.cpp" />
+    <ClCompile Include="Source\DirectX\BonesCB.cpp" />
     <ClCompile Include="Source\DirectX\Camera.cpp" />
     <ClCompile Include="Source\DirectX\Direct3D.cpp" />
     <ClCompile Include="Source\DirectX\FBX.cpp" />
+    <ClCompile Include="Source\DirectX\FrameTimer.cpp" />
     <ClCompile Include="Source\DirectX\GameObject.cpp" />
     <ClCompile Include="Source\DirectX\Input.cpp" />
     <ClCompile Include="Source\DirectX\Model.cpp" />
+    <ClCompile Include="Source\DirectX\PhysicsWorld.cpp" />
     <ClCompile Include="Source\DirectX\Quad.cpp" />
+    <ClCompile Include="Source\DirectX\RenderStateMG.cpp" />
     <ClCompile Include="Source\DirectX\SceneManager.cpp" />
+    <ClCompile Include="Source\DirectX\SimpleHUD.cpp" />
+    <ClCompile Include="Source\DirectX\SkinnedModel.cpp" />
+    <ClCompile Include="Source\DirectX\SkinShader.cpp" />
     <ClCompile Include="Source\DirectX\TexShader.cpp" />
     <ClCompile Include="Source\DirectX\Texture.cpp" />
     <ClCompile Include="Source\DirectX\TransformCB.cpp" />
@@ -186,6 +200,7 @@
   <ItemGroup>
     <None Include="packages.config" />
     <None Include="Shader\BasicShader.hlsl" />
+    <None Include="Shader\SkinningShader.hlsli" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

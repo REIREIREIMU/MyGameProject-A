@@ -167,7 +167,7 @@ bool Texture::LoadTextureWIC(ID3D11Device* device,
     td.Width = w; td.Height = h;
     td.MipLevels = 1; td.ArraySize = 1;
     td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    // td.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; // SRGBに変更可能（ガンマ考慮）
+    //td.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; // SRGBに変更可能（ガンマ考慮）
     td.SampleDesc.Count = 1;
     td.Usage = D3D11_USAGE_DEFAULT;
     td.BindFlags = D3D11_BIND_SHADER_RESOURCE;

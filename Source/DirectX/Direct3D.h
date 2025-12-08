@@ -2,25 +2,36 @@
 #include <d3d11.h>
 #include <DirectXMath.h>
 #include <wrl/client.h>
-#include "Source/DirectX/TexShader.h"       // シェーダ（VS/PS/InputLayout）
-#include "Source/DirectX/TransformCB.h"     // b0: WVP 定数バッファ
-#include "Source/DirectX/Texture.h"         // 画像読み込み（WIC）＋SRV/Sampler管理
-#include "Source/DirectX/Input.h"           // キーボード入力（GetKeyboardState）
-#include "Source/DirectX/Camera.h"          // View/Proj 行列の計算
-#include "Source/DirectX/SceneManager.h"    // 背景色・回転・シーン遷移管理
-#include "Source/DirectX/Model.h"           // Quad/FBX メッシュ描画ラッパ
-#include "Source/DirectX/GameObject.h"      // Model参照＋更新/描画単位
-#include "Source/DirectX/FrameTimer.h"      // 高精度タイマー
+#include <vector>
+#include <string>
 
-// 入力とカメラ制御の責務分離
-#include "Source/DirectX/CameraController.h"   // 入力からカメラを更新
+#include "Source/DirectX/TexShader.h"      // VS/PS/InputLayout
+#include "Source/DirectX/TransformCB.h"    // b0: WVP + World 定数バッファ
+#include "Source/DirectX/Texture.h"        // 画像読み込み + SRV/Sampler
+#include "Source/DirectX/Input.h"          // キーボード入力
+#include "Source/DirectX/Camera.h"         // View/Proj 行列
+#include "Source/DirectX/SceneManager.h"   // 背景色・回転・シーン遷移
+#include "Source/DirectX/Model.h"          // Quad/FBX メッシュ描画ラッパ
+#include "Source/DirectX/GameObject.h"     // Model参照＋更新/描画単位
+#include "Source/DirectX/FrameTimer.h"     // 高精度タイマー
+#include "Source/DirectX/SimpleHUD.h"      // UI HUD
+#include "Source/DirectX/RenderStateMG.h"  // 深度/ラスタ/ブレンド
+#include "Source/DirectX/PhysicsWorld.h"   // 衝突/物理
 
+#include "Source/DirectX/SkinShader.h"     //
+#include "Source/DirectX/BonesCB.h"        //
+#include "Source/DirectX/SkinnedModel.h"   //
+#include "Source/DirectX/Animator.h"       //
+
+// 入力とカメラ制御の責務分離（統合版）
+#include "Source/DirectX/CameraController.h" // Free/Orbit を統合
 //==================================================
 // Direct3D
-// 役割：D3D11の初期化／フレーム描画／後始末
-// ・Initialize：デバイス/スワップチェイン/RTV/シェーダ/テクスチャ/入力/カメラ/モデル初期化
-// ・RenderFrame：入力→シーン更新→クリア→カメラ更新→テクスチャ切替→描画→Present
-// ・Clear：全リソース解放
+// 役割：D3D11の初期化/フレーム描画/後始末
+// ・Initialize：デバイス/スワップチェイン/RTV/DSV/シェーダ/テクスチャ/
+//               入力/カメラ/シーン/モデル初期化
+// ・RenderFrame：入力→シーン更新→クリア→カメラ更新→描画→Present
+// ・Resize：RTV/DSV/Viewport再作成＋カメラのAspect更新
 //==================================================
 class Direct3D
 {
@@ -28,14 +39,10 @@ public:
     Direct3D() = default;
     ~Direct3D() { Clear(); }
 
-    // 初期化（デバイス/スワップチェイン/RTV、シェーダ、テクスチャ、カメラ 等）
     bool Initialize(HWND hWnd, int width = 1080, int height = 720);
-
-    // 毎フレーム描画
     void RenderFrame();
-
-    // 後始末
     void Clear();
+    bool Resize(UINT width, UINT height);
 
 private:
     // D3D11 コア
@@ -48,44 +55,51 @@ private:
     ID3D11RenderTargetView* m_rtv = nullptr;
 
     // 深度ステンシル
-    ID3D11Texture2D* m_depthTex = nullptr;      // DepthStencil テクスチャ
-    ID3D11DepthStencilView* m_dsv = nullptr;    // DepthStencil View
+    ID3D11Texture2D* m_depthTex = nullptr;
+    ID3D11DepthStencilView* m_dsv = nullptr;
 
     // エンジン要素
-    Texture      m_textures;    // 複数SRV/Sampler管理＋アクティブ切替
-    TexShader    m_texShader;   // BasicShader.hlsl対応（VSTex/PSTex）
-    TransformCB  m_cb;          // b0: 転置済みWVPを送る定数バッファ
-    Input        m_input;       // キーボード入力
-    Camera       m_camera;      // View/Proj 行列
-    SceneManager m_scene;       // 背景色・回転・遷移
-    FrameTimer   m_timer;       // フレームタイマー
+    Texture     m_textures;
+    TexShader   m_texShader;  // BasicShader.hlsl VSTex/PSTex
+    TransformCB m_cb;         // b0: WVP+World を送る
+    Input       m_input;
+    Camera      m_camera;
+    SceneManager m_scene;
+    FrameTimer  m_timer;
+    SimpleHUD   m_hud;
+    SkinShader  m_skin;
+    BonesCB     m_bones;
+    SkinnedModel m_skinned;
+    Animator    m_anime;
+    PhysicsWorld m_physics;
+    RenderStateMG m_states;
 
     // モデル
-    Model m_modelQuad;          // Quadメッシュ（テクスチャ付き）
-    Model m_modelFBX;           // FBXメッシュ（pos+uv）
+    Model m_modelQuad; // Quad（テクスチャ付き）
+    Model m_modelFBX;  // FBX（pos+uv）
 
-    // GameObject群（更新/描画の単位）
+    // GameObject 群（更新/描画の単位）
     std::vector<GameObject> m_objects;
 
     // シーン用（既存）
-    float m_angle = 0.0f;       // シーン回転角（未使用だが保持）
-    int   m_texIdxTitle = 0;    // Title用テクスチャ index
-    int   m_texIdxGame = 1;    // Game用テクスチャ index
+    float m_angle = 0.0f;   // 旧回転角（保持）
+    int   m_texIdxTitle = 0;
+    int   m_texIdxGame = 1;
 
-    // CameraController（入力→カメラ更新係）
+    // カメラ制御（統合）
     CameraController m_camCtl;
 
-    // D3Dの初期化補助
+    // D3D の初期化補助
     bool CreateDeviceAndSwapChain();
     bool CreateRenderTarget();
     void SetViewport();
 
     // DSV 作成ヘルパー
-    bool CreateDepthStencil();                       // Depth/Stencil 作成
+    bool CreateDepthStencil();
 
-    // シェーダ／CB／テクスチャ／モデルの初期化
+    // シェーダ/CB/テクスチャ/モデルの初期化
     bool InitEngineObjects();
 
-    // アスペクト比取得
+    // アスペクト比
     float Aspect() const { return static_cast<float>(m_width) / static_cast<float>(m_height); }
 };

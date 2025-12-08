@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <vector>
 #include <d3d11.h>
 #include <DirectXMath.h>
 #include "Source/DirectX/Model.h"
@@ -22,11 +23,22 @@ public:
     // 初期化：描画対象モデルの参照を設定
     bool Initialize(Model* model);
 
-    // 名前／有効フラグ
+    // オブジェクト名
     void SetName(const std::wstring& name) { m_name = name; }
     const std::wstring& GetName() const { return m_name; }
+
+    // タグ文字列
+    void SetTag(const std::wstring& tag) { m_tag = tag; }
+    const std::wstring& GetTag() const { return m_tag; }
+
+    // レイヤ番号
+    void SetLayer(int layer) { m_layer = layer; }
+    int  GetLayer() const { return m_layer; }
+
+    // 有効フラグ
     void SetEnabled(bool enabled) { m_enabled = enabled; }
     bool IsEnabled() const { return m_enabled; }
+
 
     // Model参照（必要なら直接アクセス）
     Model* GetModel() { return m_model; }
@@ -47,8 +59,11 @@ public:
     void Render(ID3D11DeviceContext* ctx, const Camera& cam);
 
 private:
-    std::wstring m_name; // オブジェクト名
-    bool m_enabled = true; // 有効/無効
-    Model* m_model = nullptr; // 参照（所有しない）
-    float m_angleDegZ = 0.0f; // Z軸角度の蓄積（度）
+    std::wstring m_name;        // オブジェクト名
+    std::wstring m_tag;         // タグ文字列（フィルタ用）
+    int          m_layer = 0;   // レイヤ番号（描画順等で使用予定）
+    bool m_enabled = true;      // 有効/無効
+
+    Model* m_model = nullptr;   // 参照（所有しない）
+    float m_angleDegZ = 0.0f;   // Z軸角度の蓄積（度）
 };

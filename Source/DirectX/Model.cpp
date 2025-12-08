@@ -7,9 +7,9 @@ bool Model::Initialize(ID3D11Device* device, TexShader* shader, TransformCB* tra
     m_shader = shader;
     m_cb = transformCB;
     m_type = MeshType::Quad;
-    m_pos = { 0, 0, 0 };
-    m_rotDeg = { 0, 0, 0 };
-    m_scale = { 1, 1, 1 };
+    m_pos = { 0,0,0 };
+    m_rotDeg = { 0,0,0 };
+    m_scale = { 1,1,1 };
     m_texMgr = nullptr;
     m_texIndex = -1;
     m_srv = nullptr;
@@ -21,14 +21,14 @@ bool Model::Initialize(ID3D11Device* device, TexShader* shader, TransformCB* tra
 bool Model::CreateQuad(ID3D11Device* device)
 {
     m_type = MeshType::Quad;
-    return m_quad.Initialize(device);
+    return m_quad.Initialize(device); // [3](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/MyGameProject-A.cpp)
 }
 
 bool Model::LoadFBX(ID3D11Device* device, const wchar_t* fbxPath)
 {
     m_type = MeshType::FBX;
-    if (!m_fbx.Initialize()) return false;
-    if (!m_fbx.LoadMesh(device, fbxPath)) return false;
+    if (!m_fbx.Initialize())                 return false; // [3](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/MyGameProject-A.cpp)
+    if (!m_fbx.LoadMesh(device, fbxPath))    return false; // [1](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.cpp)
     m_fbxLoaded = true;
     return true;
 }
@@ -60,7 +60,6 @@ XMMATRIX Model::BuildWorld() const
     XMMATRIX Ry = XMMatrixRotationY(XMConvertToRadians(m_rotDeg.y));
     XMMATRIX Rz = XMMatrixRotationZ(XMConvertToRadians(m_rotDeg.z));
     XMMATRIX S = XMMatrixScaling(m_scale.x, m_scale.y, m_scale.z);
-    // 回転は Z→Y→X の順で適用（必要なら順序を適宜変更）
     return S * (Rz * Ry * Rx) * T;
 }
 
@@ -78,12 +77,11 @@ void Model::BindTexturePS(ID3D11DeviceContext* ctx) const
         return;
     }
 
-    // 外部の Texture 管理を使う場合
+    // 外部 Texture 管理を使う場合
     if (m_texMgr && m_texIndex >= 0)
     {
-        // 念のためアクティブを合わせる
         const_cast<Texture*>(m_texMgr)->SetActive(m_texIndex);
-        m_texMgr->BindPS(ctx, 0);
+        m_texMgr->BindPS(ctx, 0); // [2](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.h)
     }
 }
 
@@ -91,18 +89,18 @@ void Model::Render(ID3D11DeviceContext* ctx, const Camera& cam)
 {
     if (!ctx || !m_shader || !m_cb) return;
 
-    // パイプライン（IAの入力レイアウト、VS/PS）をセット
-    m_shader->Set(ctx);
+    // パイプライン（IA 入力レイアウト、VS/PS）をセット
+    m_shader->Set(ctx); // [2](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.h)
 
-    // WVP を更新（b0へ転置済み行列を送る）
+    // WVP + World を更新（b0 へ転送）
     XMMATRIX world = BuildWorld();
     XMMATRIX view = cam.GetView();
     XMMATRIX proj = cam.GetProj();
     XMMATRIX wvp = world * view * proj;
-    m_cb->Update(ctx, wvp);
-    m_cb->BindVS(ctx); // b0
+    m_cb->Update(ctx, wvp, world);
+    m_cb->BindVS(ctx); // b0 // [2](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.h)
 
-    // テクスチャをPSへバインド
+    // テクスチャを PS へバインド
     BindTexturePS(ctx);
 
     // メッシュ描画
@@ -113,24 +111,16 @@ void Model::Render(ID3D11DeviceContext* ctx, const Camera& cam)
         m_quad.Draw(ctx);
         break;
     case MeshType::FBX:
-        if (m_fbxLoaded)
-        {
-            // FBX は Bind がないのでそのまま Draw
-            m_fbx.Draw(ctx);
-        }
+        if (m_fbxLoaded) { m_fbx.Draw(ctx); } // [1](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.cpp)
         break;
     }
 }
 
 void Model::Release()
 {
-    // 所有メッシュの解放
+    // メッシュ解放
     m_quad.Release();
-    if (m_fbxLoaded)
-    {
-        m_fbx.Release();
-        m_fbxLoaded = false;
-    }
+    if (m_fbxLoaded) { m_fbx.Release(); m_fbxLoaded = false; }
 
     // 共有リソースは所有しないので触らない
     m_shader = nullptr;

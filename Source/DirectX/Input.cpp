@@ -1,12 +1,10 @@
 #include "Source/DirectX/Input.h"
-#include <cstring> // std::memset
-
+#include <cstring>
 //==================================================
 // Input 実装
 // ・GetKeyboardState で 256 キーの最上位ビットが押下状態
-// ・Pressed/Released を算出し、ラップ関数で利用する
+// ・Pressed/Released を算出し、ラップ関数で利用
 //==================================================
-
 bool Input::Initialize(HWND hwnd)
 {
     m_hwnd = hwnd;
@@ -27,7 +25,6 @@ void Input::Update()
     // 直前状態を保存
     m_prev = m_curr;
 
-    // Windows の 256 キー配列を取得（最上位ビット=押下）
     BYTE keys[256];
     if (::GetKeyboardState(keys))
     {
@@ -35,61 +32,24 @@ void Input::Update()
         {
             // 最上位ビットが 1 なら押下状態
             m_curr[i] = (keys[i] & 0x80) ? 1 : 0;
-            // ※低位ビット（トグル）は本実装では不使用（CapsLockなど）
         }
     }
 
-    // 押下/離しイベントの更新
+    // 押し/離しイベントの更新
     for (int i = 0; i < 256; ++i)
     {
-        m_pressed[i] = (m_curr[i] && !m_prev[i]) ? 1 : 0; // IsKeyUp で使用
-        m_released[i] = (!m_curr[i] && m_prev[i]) ? 1 : 0; // IsKeyDown で使用
+        m_pressed[i] = (m_curr[i] && !m_prev[i]) ? 1 : 0; // 今フレームで押された
+        m_released[i] = (!m_curr[i] && m_prev[i]) ? 1 : 0; // 今フレームで離された
     }
-
-    // （将来）XInput や RawInput もここで取得して統合可能
 }
 
-bool Input::IsKey(int vk) const
-{
-    return m_curr[vk] != 0;
-}
+bool Input::IsKey(int vk) const { return m_curr[vk] != 0; }
+bool Input::IsKeyUp(int vk) const { return m_pressed[vk] != 0; }
+bool Input::IsKeyDown(int vk) const { return m_released[vk] != 0; }
 
-bool Input::IsKeyUp(int vk) const
-{
-    return m_pressed[vk] != 0;
-}
+bool Input::QuitRequested() const { return IsKeyUp(VK_ESCAPE); }
 
-bool Input::IsKeyDown(int vk) const
-{
-    return m_released[vk] != 0;
-}
-
-bool Input::QuitRequested() const
-{
-    // ESC キーで終了
-    return IsKeyUp(VK_ESCAPE);
-}
-
-bool Input::RotateLeft() const
-{
-    // 左矢印 or 'A'
-    return IsKey(VK_LEFT) || IsKey('A');
-}
-
-bool Input::RotateRight() const
-{
-    // 右矢印 or 'D'
-    return IsKey(VK_RIGHT) || IsKey('D');
-}
-
-bool Input::ScaleUp() const
-{
-    // 上矢印 or 'W'
-    return IsKey(VK_UP) || IsKey('W');
-}
-
-bool Input::ScaleDown() const
-{
-    // 下矢印 or 'S'
-    return IsKey(VK_DOWN) || IsKey('S');
-}
+bool Input::RotateLeft()  const { return IsKey(VK_LEFT) || IsKey('A'); }
+bool Input::RotateRight() const { return IsKey(VK_RIGHT) || IsKey('D'); }
+bool Input::ScaleUp()     const { return IsKey(VK_UP) || IsKey('W'); }
+bool Input::ScaleDown()   const { return IsKey(VK_DOWN) || IsKey('S'); }

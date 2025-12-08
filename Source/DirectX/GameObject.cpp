@@ -7,6 +7,8 @@ bool GameObject::Initialize(Model* model)
     m_model = model;
     m_enabled = true;
     m_angleDegZ = 0.0f;
+    m_layer = 0;
+    m_tag.clear();
     return true;
 }
 
@@ -41,7 +43,7 @@ void GameObject::AddRotationZDeg(float deg)
         m_model->SetRotationEuler({ 0.0f, 0.0f, m_angleDegZ });
 }
 
-void GameObject::Update(const Input& /*input*/, float deltaTime)
+void GameObject::Update(const Input& /*input*/, float /*deltaTime*/)
 {
     // 必要なら入力に応じた移動/回転/スケール変更などをここに追加
     // 例：キーで位置変更・ボタンで拡大など
