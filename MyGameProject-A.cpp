@@ -5,6 +5,8 @@
 
 Direct3D* g_pD3D = nullptr; // グローバルポインタ（WndProcから呼ぶため）
 
+extern Direct3D* g_pD3D;
+
 //==================================================
 // ウィンドウプロシージャ（メッセージ処理関数）
 // ・最小限（WM_DESTROYでPostQuitMessage）
@@ -14,14 +16,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
     switch (message)
     {
     case WM_SIZE:
-        if (g_pD3D)
-        {
-           // UINT w = LOWORD(lParam);
-           // UINT h = HIWORD(lParam);
-           // g_pD3D->Resize(w, h); // リサイズ
-
+        if (g_pD3D) {
             if (g_pD3D) g_pD3D->Resize(LOWORD(lParam), HIWORD(lParam));
-
         }
         break;
 

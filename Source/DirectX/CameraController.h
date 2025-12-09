@@ -86,6 +86,11 @@ public:
             m_yaw   += sensYaw   * (d.x * 0.2f); // スケールは適宜調整
             m_pitch += sensPitch * (d.y * 0.2f);
         }
+        else if(!input.IsMouse(Input::MouseButton::Left))
+        {
+            m_yaw   += 0.0f; // スケールは適宜調整
+            m_pitch += 0.0f;
+        }
 
         // クランプ
         m_distance = (std::max)(m_minDistance, (std::min)(m_maxDistance, m_distance));

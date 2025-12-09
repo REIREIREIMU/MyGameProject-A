@@ -29,6 +29,8 @@
 
 //　ゲーム側
 #include "Source/Game/GameApp.h"
+//#include "Source/Game/Player.h"
+#include <player.h>
 
 //==================================================
 // Direct3D
@@ -91,11 +93,10 @@ private:
     std::vector<GameObject> m_objects;
 
     // シーン用（既存）
-    float m_angle = 0.0f;   // 旧回転角（保持）
-    int   m_texIdxTitle = 0;
-    int   m_texIdxGame = 1;
+    int Image;
 
-    GameApp m_game; // ゲーム側シーン管理（Title/Select/Play/Clear/GameOver）
+    GameApp m_game;   // ゲーム側シーン管理（Title/Select/Play/Clear/GameOver）
+    Player  m_player; // プレイヤー
 
     // カメラ制御（統合）
     CameraController m_camCtl;

@@ -145,6 +145,7 @@
   <ItemGroup>
     <ClInclude Include="framework.h" />
     <ClInclude Include="MyGameProject-A.h" />
+    <ClInclude Include="Player.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="Source\DirectX\Animator.h" />
     <ClInclude Include="Source\DirectX\BonesCB.h" />

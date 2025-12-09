@@ -26,6 +26,12 @@ bool Direct3D::Initialize(HWND hWnd, int width, int height)
     if (!InitEngineObjects())        return false;
     if (!m_states.Initialize(m_device)) return false;
 
+    if (!m_input.Initialize(hWnd)) return false;
+    if (!m_game.Initialize())      return false;
+
+    // プレイヤー初期化（開始位置は適宜）
+    m_player.Initialize({ 0.0f, 1.0f, 0.0f });
+
     m_hud.Initialize(m_hWnd);
     m_game.Initialize();
     return true;
@@ -45,16 +51,16 @@ void Direct3D::RenderFrame()
         return;
     }
 
-    // 3) シーン更新（Enter→Game、Backspace/B→Title）
-    //m_scene.Update(m_input);
-    
-    // ゲーム側シーン更新（入力・時間）
+    // 3) ゲーム側シーン更新（入力・時間）
     m_game.Update(m_input, dt);
 
     // 4) 背景クリア
     GameSceneState gst = m_game.Scene().GetState();
     m_context->ClearRenderTargetView(m_rtv, gst.clearColor);
     m_context->ClearDepthStencilView(m_dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
+
+    // プレイヤー更新（簡易物理）
+    m_player.Update(m_input, m_physics, static_cast<float>(dt));
 
     // 不透明描画ステート
     m_states.BindDefaultOpaque(m_context);
@@ -70,11 +76,11 @@ void Direct3D::RenderFrame()
     // 6) シーン既定でテクスチャ切替
     switch (m_game.Scene().GetCurrent())
     {
-    case GameSceneID::Title:    m_textures.SetActive(m_texIdxTitle); break;
-    case GameSceneID::Select:   m_textures.SetActive(m_texIdxGame);  break;
-    case GameSceneID::Play:     m_textures.SetActive(m_texIdxGame);  break;
-    case GameSceneID::Clear:    m_textures.SetActive(m_texIdxTitle); break;
-    case GameSceneID::GameOver: m_textures.SetActive(m_texIdxTitle); break;
+    case GameSceneID::Title:    m_textures.SetActive(Image); break;
+    case GameSceneID::Select:   m_textures.SetActive(Image);  break;
+    case GameSceneID::Play:     m_textures.SetActive(Image);  break;
+    case GameSceneID::Clear:    m_textures.SetActive(Image); break;
+    case GameSceneID::GameOver: m_textures.SetActive(Image); break;
     }
 
     // 7) XYZ対応 Transform 加算（回転・拡大・移動）
@@ -128,9 +134,15 @@ void Direct3D::RenderFrame()
         swprintf_s(buf, L"Camera: (%.2f, %.2f, %.2f)", camPos.x, camPos.y, camPos.z);
         m_hud.AddLine(buf);
 
+        auto p = m_player.GetPosition();
+        swprintf_s(buf, L"Player: (%.2f, %.2f, %.2f)", p.x, p.y, p.z);
+        m_hud.AddLine(buf);
+
         swprintf_s(buf, L"Scene: %s", m_game.Scene().CurrentName());
         m_hud.AddLine(buf);
 
+        // HUD 表示
+        m_hud.Render();
     }
 
     // 8) 描画（GameObject 経由）
@@ -143,8 +155,6 @@ void Direct3D::RenderFrame()
     // 9) 表示
     m_swapChain->Present(1, 0);
 
-    // 10) HUD（GDI重ね描き）
-    m_hud.Render();
 }
 
 void Direct3D::Clear()
@@ -266,17 +276,18 @@ bool Direct3D::InitEngineObjects()
     // テクスチャ群の読み込み
     {
         m_textures.Release();
-        // Title 用（1枚目）
+
         if (!m_textures.Initialize(m_device, L"Assets\\Dirt.png")) return false;
-        m_texIdxTitle = 0;
-        // Game 用（2枚目）
+        //Image = 0;
+
         if (!m_textures.AddFromFile(m_device, L"Assets\\Stone_2.png")) return false;
-        m_texIdxGame = 1;
+        //Image = 2;
+
         // 追加サンプル画像（数字キーで切替）
         if (!m_textures.AddFromFile(m_device, L"Assets\\Stone_1.png")) return false; // idx=2
         if (!m_textures.AddFromFile(m_device, L"Assets\\Water.png"))   return false; // idx=3
         if (!m_textures.AddFromFile(m_device, L"Assets\\Grass.png"))   return false; // idx=4
-        m_textures.SetActive(m_texIdxTitle);
+        //m_textures.SetActive(Image);
     } 
 
     // 入力初期化
@@ -286,31 +297,38 @@ bool Direct3D::InitEngineObjects()
     if (!m_camera.Initialize(Aspect())) return false;
 
     // シーン管理初期化（背景色/回転速度など）
-    //if (!m_scene.Initialize()) return false;
     if (!m_game.Initialize()) return false;
     m_hud.Initialize(m_hWnd);
 
     // Quad モデル（Model 経由）
     if (!m_modelQuad.Initialize(m_device, &m_texShader, &m_cb)) return false; 
     if (!m_modelQuad.CreateQuad(m_device))                      return false;
-    m_modelQuad.SetTexture(&m_textures, m_texIdxTitle);
-    m_modelQuad.SetPosition({ 0.0f, 0.0f, 0.0f });
-    m_modelQuad.SetScale({ 1.2f, 1.2f, 1.0f });
+    m_modelQuad.SetTexture(&m_textures, Image = 0);
+    //m_modelQuad.SetPosition({ 0.0f, 0.0f, 0.5f });
+    //m_modelQuad.SetScale({ 1.2f, 1.2f, 1.2f });
 
-    // FBX モデル（Model 経由）
+    // FBX モデル（Model 経由)
     if (!m_modelFBX.Initialize(m_device, &m_texShader, &m_cb)) return false; 
     if (!m_modelFBX.LoadFBX(m_device, L"Assets\\model.fbx"))   return false;
-    m_modelFBX.SetTexture(&m_textures, m_texIdxGame);
-    m_modelFBX.SetPosition({ 0.0f, 0.0f, 0.5f });
+    m_modelFBX.SetTexture(&m_textures, Image = 1);
+    //m_modelFBX.SetPosition({ 0.0f, 0.0f, 0.5f });
 
     // GameObject を生成して Model を紐付け
     {
+        //GameObject fbxQuad;
+        //fbxQuad.Initialize(&m_modelQuad);
+        //fbxQuad.SetName(L"Quad");
+        //fbxQuad.SetEnabled(true);
+        //fbxQuad.SetPosition({ 0.0f, 0.5f, 0.0f });
+        //m_objects.emplace_back(std::move(fbxQuad));
+
         GameObject fbxObj;
         fbxObj.Initialize(&m_modelFBX);
         fbxObj.SetName(L"FBX");
         fbxObj.SetEnabled(true);
         fbxObj.SetPosition({ 0.0f, 0.0f, 0.5f });
         m_objects.emplace_back(std::move(fbxObj));
+
     } 
 
     // 物理の初期化（簡易）：FBX の AABB などを登録想定
