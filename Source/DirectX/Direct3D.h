@@ -4,6 +4,8 @@
 #include <wrl/client.h>
 #include <vector>
 #include <string>
+#include <unordered_map>
+#include <algorithm>
 
 #include "Source/DirectX/TexShader.h"      // VS/PS/InputLayout
 #include "Source/DirectX/TransformCB.h"    // b0: WVP + World 定数バッファ
@@ -25,7 +27,7 @@
 // 入力とカメラ制御の責務分離（統合版）
 #include "Source/DirectX/CameraController.h" // Free/Orbit を統合
 
-// ゲーム側統合
+//　ゲーム側
 #include "Source/Game/GameApp.h"
 
 //==================================================
@@ -106,4 +108,13 @@ private:
 
     // アスペクト比
     float Aspect() const { return static_cast<float>(m_width) / static_cast<float>(m_height); }
+
+    struct TransformAccum {
+        DirectX::XMFLOAT3 rotDeg{ 0.0f, 0.0f, 0.0f }; // Euler度
+        DirectX::XMFLOAT3 scale{ 1.0f, 1.0f, 1.0f }; // 単純スケール
+    };
+    std::unordered_map<GameObject*, TransformAccum> m_objAccum;
+
+    static constexpr float kMinScale = 0.001f; // 縮退防止
+
 };

@@ -2,6 +2,11 @@
 #include <d3dcompiler.h>
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "d3dcompiler.lib")
+
+#include <windows.h>    // max と min を使うため使用
+#undef max
+#undef min
+
 using namespace DirectX;
 
 bool Direct3D::Initialize(HWND hWnd, int width, int height)
@@ -40,7 +45,10 @@ void Direct3D::RenderFrame()
         return;
     }
 
-    // 3) ゲーム側シーン更新（入力・時間）
+    // 3) シーン更新（Enter→Game、Backspace/B→Title）
+    //m_scene.Update(m_input);
+    
+    // ゲーム側シーン更新（入力・時間）
     m_game.Update(m_input, dt);
 
     // 4) 背景クリア
@@ -68,14 +76,45 @@ void Direct3D::RenderFrame()
     case GameSceneID::GameOver: m_textures.SetActive(m_texIdxTitle); break;
     }
 
-    // 7) 回転（有効なら各オブジェクトへ Z 回転を加算）
-    if (gst.rotate)
+    // 7) XYZ対応 Transform 加算（回転・拡大・移動）
+    for (auto& obj : m_objects)
     {
-        m_angle += static_cast<float>(gst.rotateSpeed * dt);
-        for (auto& obj : m_objects)
+        Model* mdl = obj.GetModel();
+        if (!mdl) continue;
+
+        // 7-1) 累積 Transform の参照（初回なら初期化）
+        TransformAccum& acc = m_objAccum[&obj];
+
+        // 7-2) 回転（Euler度）：rad/s * dt を 度へ換算して加算
         {
-            obj.AddRotationZRad(static_cast<float>(gst.rotateSpeed * dt));
+            const float rx = static_cast<float>(gst.rotateSpeed3[0] * dt);
+            const float ry = static_cast<float>(gst.rotateSpeed3[1] * dt);
+            const float rz = static_cast<float>(gst.rotateSpeed3[2] * dt);
+
+            if (gst.rotateEnable[0]) acc.rotDeg.x += DirectX::XMConvertToDegrees(rx);
+            if (gst.rotateEnable[1]) acc.rotDeg.y += DirectX::XMConvertToDegrees(ry);
+            if (gst.rotateEnable[2]) acc.rotDeg.z += DirectX::XMConvertToDegrees(rz);
         }
+
+        // 7-3) 拡大（Scale）：rate/s * dt を加算、下限クランプ
+        {
+            if (gst.scaleEnable[0]) acc.scale.x = std::max(kMinScale, acc.scale.x + static_cast<float>(gst.scaleRate3[0] * dt));
+            if (gst.scaleEnable[1]) acc.scale.y = std::max(kMinScale, acc.scale.y + static_cast<float>(gst.scaleRate3[1] * dt));
+            if (gst.scaleEnable[2]) acc.scale.z = std::max(kMinScale, acc.scale.z + static_cast<float>(gst.scaleRate3[2] * dt));
+        }
+
+        // 7-4) 平行移動（Position）：speed/s * dt を現在位置に加算（ワールド座標）
+        {
+            DirectX::XMFLOAT3 p = mdl->GetPosition();
+            if (gst.moveEnable[0]) p.x += static_cast<float>(gst.moveSpeed3[0] * dt);
+            if (gst.moveEnable[1]) p.y += static_cast<float>(gst.moveSpeed3[1] * dt);
+            if (gst.moveEnable[2]) p.z += static_cast<float>(gst.moveSpeed3[2] * dt);
+            mdl->SetPosition(p);
+        }
+
+        // 7-5) 累積した回転・スケールを Model へ適用
+        mdl->SetRotationEuler(acc.rotDeg);
+        mdl->SetScale(acc.scale);
     }
 
     // HUD テキスト
@@ -83,7 +122,7 @@ void Direct3D::RenderFrame()
         wchar_t buf[256];
         swprintf_s(buf, L"FPS: %.1f", dt > 0.0 ? (1.0 / dt) : 0.0);
         m_hud.AddLine(buf);
-
+       
         auto camPos = m_camera.GetPosition();
         swprintf_s(buf, L"Camera: (%.2f, %.2f, %.2f)", camPos.x, camPos.y, camPos.z);
         m_hud.AddLine(buf);
@@ -247,7 +286,8 @@ bool Direct3D::InitEngineObjects()
 
     // シーン管理初期化（背景色/回転速度など）
     //if (!m_scene.Initialize()) return false;
-    if(!m_game.Initialize()) return false;
+    if (!m_game.Initialize()) return false;
+    m_hud.Initialize(m_hWnd);
 
     // Quad モデル（Model 経由）
     if (!m_modelQuad.Initialize(m_device, &m_texShader, &m_cb)) return false; 
