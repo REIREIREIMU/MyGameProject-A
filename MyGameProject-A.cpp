@@ -16,11 +16,27 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
     case WM_SIZE:
         if (g_pD3D)
         {
-            UINT w = LOWORD(lParam);
-            UINT h = HIWORD(lParam);
-            g_pD3D->Resize(w, h); // リサイズ
+           // UINT w = LOWORD(lParam);
+           // UINT h = HIWORD(lParam);
+           // g_pD3D->Resize(w, h); // リサイズ
+
+            if (g_pD3D) g_pD3D->Resize(LOWORD(lParam), HIWORD(lParam));
+
         }
         break;
+
+    // マウスメッセージを Input へ転送
+    case WM_MOUSEMOVE:
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case WM_RBUTTONDOWN:
+    case WM_RBUTTONUP:
+    case WM_MBUTTONDOWN:
+    case WM_MBUTTONUP:
+    case WM_MOUSEWHEEL:
+        if (g_pD3D) g_pD3D->OnMouseMessage(message, wParam, lParam);
+        break;
+
     case WM_DESTROY:
         PostQuitMessage(0); // アプリ終了要求
         break;

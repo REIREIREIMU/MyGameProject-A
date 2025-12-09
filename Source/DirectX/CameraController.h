@@ -59,24 +59,37 @@ public:
     }
 
     // Orbit（TPS 視点）：ターゲット追従＋Raycast で手前寄せ
-    void UpdateOrbit(const Input& input,
-        const PhysicsWorld* physics,
-        Camera& cam,
-        const DirectX::XMFLOAT3& targetPos)
+    void UpdateOrbitMouse(const Input& input,
+                          const PhysicsWorld* physics,
+                          Camera& cam,
+                          const DirectX::XMFLOAT3& targetPos)
     {
         using namespace DirectX;
 
-        // 入力（距離・Yaw・Pitch）
-        if (input.IsKey('W')) m_distance -= 0.05f;
-        if (input.IsKey('S')) m_distance += 0.05f;
-        if (input.IsKey('A')) m_yaw -= cam.RotateStep();
-        if (input.IsKey('D')) m_yaw += cam.RotateStep();
-        if (input.IsKey('E')) m_pitch += cam.RotateStep();
-        if (input.IsKey('Q')) m_pitch -= cam.RotateStep();
+        // 入力：ホイールで距離を増減（1ノッチ=120、スケールは適宜調整）
+        const int wheel = input.WheelDelta();
+        if (wheel != 0)
+        {
+            // 1ノッチで ±0.2f
+            m_distance -= 0.2f * (wheel / 120.0f);
+
+            // （RenderFrame の最後で Input 側の wheel を 0 に戻す運用でもOK）
+        }
+
+        // 入力：左クリック＋ドラッグで角度（Yaw/Pitch）
+        if (input.IsMouse(Input::MouseButton::Left))
+        {
+            POINT d = input.MouseDelta();
+            const float sensYaw = cam.RotateStep(); // 既存の回転ステップを感度に再利用
+            const float sensPitch = cam.RotateStep();
+
+            m_yaw   += sensYaw   * (d.x * 0.2f); // スケールは適宜調整
+            m_pitch += sensPitch * (d.y * 0.2f);
+        }
 
         // クランプ
         m_distance = (std::max)(m_minDistance, (std::min)(m_maxDistance, m_distance));
-        m_pitch = (std::max)(m_pitchMin, (std::min)(m_pitchMax, m_pitch));
+        m_pitch    = (std::max)(m_pitchMin,    (std::min)(m_pitchMax,    m_pitch));
 
         // ターゲット基準の方向ベクトル
         XMMATRIX rot = XMMatrixRotationRollPitchYaw(m_pitch, m_yaw, 0.0f);

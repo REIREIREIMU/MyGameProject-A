@@ -49,6 +49,11 @@ public:
     void Clear();
     bool Resize(UINT width, UINT height);
 
+    void OnMouseMessage(UINT msg, WPARAM wParam, LPARAM lParam)
+    {
+        m_input.OnMouseMessage(msg, wParam, lParam);
+    }
+
 private:
     // D3D11 ÉRÉA
     HWND m_hWnd = nullptr;

@@ -60,9 +60,10 @@ void Direct3D::RenderFrame()
     m_states.BindDefaultOpaque(m_context);
 
     // 5) カメラ更新（統合版）
-    // 例：TPS モードを優先。必要なら条件で FreeFly へ切替可。
-    auto playerPos = m_modelFBX.GetPosition(); // 例：プレイヤー＝FBX
-    m_camCtl.UpdateOrbit(m_input, &m_physics, m_camera, playerPos);
+    // TPS モードを優先。必要なら条件で FreeFly へ切替可。
+    auto playerPos = m_modelFBX.GetPosition(); // プレイヤー＝FBX
+    m_camCtl.UpdateOrbitMouse(m_input, &m_physics, m_camera, playerPos);
+
     // ※ FreeFly を使う場合：
     // m_camCtl.UpdateFree(m_input, m_camera);
 
