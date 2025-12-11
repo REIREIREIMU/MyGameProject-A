@@ -145,7 +145,6 @@
   <ItemGroup>
     <ClInclude Include="framework.h" />
     <ClInclude Include="MyGameProject-A.h" />
-    <ClInclude Include="Player.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="Source\DirectX\Animator.h" />
     <ClInclude Include="Source\DirectX\BonesCB.h" />
@@ -167,6 +166,7 @@
     <ClInclude Include="Source\DirectX\TexShader.h" />
     <ClInclude Include="Source\DirectX\Texture.h" />
     <ClInclude Include="Source\DirectX\TransformCB.h" />
+    <ClInclude Include="Source\Game\FbxAssetRegistry.h" />
     <ClInclude Include="Source\Game\GameApp.h" />
     <ClInclude Include="Source\Game\GameDirector.h" />
     <ClInclude Include="Source\Game\GameOver_Scene.h" />
@@ -174,9 +174,13 @@
     <ClInclude Include="Source\Game\GameSceneID.h" />
     <ClInclude Include="Source\Game\GameSceneManager.h" />
     <ClInclude Include="Source\Game\GameSceneState.h" />
+    <ClInclude Include="Source\Game\Gravity.h" />
+    <ClInclude Include="Source\Game\ModelFactory.h" />
+    <ClInclude Include="Source\Game\Player.h" />
     <ClInclude Include="Source\Game\Play_Scene.h" />
     <ClInclude Include="Source\Game\Clear_Scene.h" />
     <ClInclude Include="Source\Game\Select_Scene.h" />
+    <ClInclude Include="Source\Game\Spawner.h" />
     <ClInclude Include="Source\Game\Title_Scene.h" />
     <ClInclude Include="targetver.h" />
   </ItemGroup>
@@ -201,9 +205,12 @@
     <ClCompile Include="Source\DirectX\TransformCB.cpp" />
     <ClCompile Include="Source\Game\GameOver_Scene.cpp" />
     <ClCompile Include="Source\Game\GameSceneManager.cpp" />
+    <ClCompile Include="Source\Game\ModelFactory.cpp" />
+    <ClCompile Include="Source\Game\Player.cpp" />
     <ClCompile Include="Source\Game\Play_Scene.cpp" />
     <ClCompile Include="Source\Game\Clear_Scene.cpp" />
     <ClCompile Include="Source\Game\Select_Scene.cpp" />
+    <ClCompile Include="Source\Game\Spawner.cpp" />
     <ClCompile Include="Source\Game\Title_Scene.cpp" />
   </ItemGroup>
   <ItemGroup>

@@ -6,6 +6,7 @@
 #include <string>
 #include <unordered_map>
 #include <algorithm>
+#include <memory>
 
 #include "Source/DirectX/TexShader.h"      // VS/PS/InputLayout
 #include "Source/DirectX/TransformCB.h"    // b0: WVP + World 定数バッファ
@@ -29,8 +30,14 @@
 
 //　ゲーム側
 #include "Source/Game/GameApp.h"
-//#include "Source/Game/Player.h"
-#include <player.h>
+//（Title / Select / Play / Clear / GameOver）
+#include "Source/Game/GameSceneID.h"
+
+#include "Source/Game/FbxAssetRegistry.h"
+#include "Source/Game/ModelFactory.h"
+#include "Source/Game/Spawner.h"
+#include "Source/Game/Player.h"
+#include "Source/Game/Gravity.h"
 
 //==================================================
 // Direct3D
@@ -96,10 +103,15 @@ private:
     int Image;
 
     GameApp m_game;   // ゲーム側シーン管理（Title/Select/Play/Clear/GameOver）
-    Player  m_player; // プレイヤー
 
     // カメラ制御（統合）
     CameraController m_camCtl;
+
+    // FBX資産管理/生成/スポーン/プレイヤー
+    FbxAssetRegistry                    m_fbxReg;
+    std::unique_ptr<ModelFactory>       m_mdlFactory;
+    std::unique_ptr<Spawner>            m_spawner;
+    Player                              m_player;
 
     // D3D の初期化補助
     bool CreateDeviceAndSwapChain();

@@ -21,14 +21,14 @@ bool Model::Initialize(ID3D11Device* device, TexShader* shader, TransformCB* tra
 bool Model::CreateQuad(ID3D11Device* device)
 {
     m_type = MeshType::Quad;
-    return m_quad.Initialize(device); // [3](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/MyGameProject-A.cpp)
+    return m_quad.Initialize(device); 
 }
 
 bool Model::LoadFBX(ID3D11Device* device, const wchar_t* fbxPath)
 {
     m_type = MeshType::FBX;
-    if (!m_fbx.Initialize())                 return false; // [3](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/MyGameProject-A.cpp)
-    if (!m_fbx.LoadMesh(device, fbxPath))    return false; // [1](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.cpp)
+    if (!m_fbx.Initialize())                 return false;
+    if (!m_fbx.LoadMesh(device, fbxPath))    return false;
     m_fbxLoaded = true;
     return true;
 }
@@ -81,7 +81,7 @@ void Model::BindTexturePS(ID3D11DeviceContext* ctx) const
     if (m_texMgr && m_texIndex >= 0)
     {
         const_cast<Texture*>(m_texMgr)->SetActive(m_texIndex);
-        m_texMgr->BindPS(ctx, 0); // [2](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.h)
+        m_texMgr->BindPS(ctx, 0); 
     }
 }
 
@@ -90,7 +90,7 @@ void Model::Render(ID3D11DeviceContext* ctx, const Camera& cam)
     if (!ctx || !m_shader || !m_cb) return;
 
     // パイプライン（IA 入力レイアウト、VS/PS）をセット
-    m_shader->Set(ctx); // [2](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.h)
+    m_shader->Set(ctx); 
 
     // WVP + World を更新（b0 へ転送）
     XMMATRIX world = BuildWorld();
@@ -98,7 +98,7 @@ void Model::Render(ID3D11DeviceContext* ctx, const Camera& cam)
     XMMATRIX proj = cam.GetProj();
     XMMATRIX wvp = world * view * proj;
     m_cb->Update(ctx, wvp, world);
-    m_cb->BindVS(ctx); // b0 // [2](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.h)
+    m_cb->BindVS(ctx); // b0 
 
     // テクスチャを PS へバインド
     BindTexturePS(ctx);
@@ -111,7 +111,7 @@ void Model::Render(ID3D11DeviceContext* ctx, const Camera& cam)
         m_quad.Draw(ctx);
         break;
     case MeshType::FBX:
-        if (m_fbxLoaded) { m_fbx.Draw(ctx); } // [1](https://jc21-my.sharepoint.com/personal/240255_jc-21_jp/Documents/Microsoft%20Copilot%20Chat%20%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB/TransformCB.cpp)
+        if (m_fbxLoaded) { m_fbx.Draw(ctx); }
         break;
     }
 }

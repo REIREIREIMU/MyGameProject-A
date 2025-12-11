@@ -29,11 +29,8 @@ bool Direct3D::Initialize(HWND hWnd, int width, int height)
     if (!m_input.Initialize(hWnd)) return false;
     if (!m_game.Initialize())      return false;
 
-    // プレイヤー初期化（開始位置は適宜）
-    m_player.Initialize({ 0.0f, 1.0f, 0.0f });
-
     m_hud.Initialize(m_hWnd);
-    m_game.Initialize();
+    //m_game.Initialize();
     return true;
 }
 
@@ -59,15 +56,15 @@ void Direct3D::RenderFrame()
     m_context->ClearRenderTargetView(m_rtv, gst.clearColor);
     m_context->ClearDepthStencilView(m_dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
 
-    // プレイヤー更新（簡易物理）
-    m_player.Update(m_input, m_physics, static_cast<float>(dt));
-
     // 不透明描画ステート
     m_states.BindDefaultOpaque(m_context);
 
+    // 5) プレイヤー更新（移動・ジャンプ・接地）
+    m_player.Update(m_input, m_physics, dt);
+   
     // 5) カメラ更新（統合版）
     // TPS モードを優先。必要なら条件で FreeFly へ切替可。
-    auto playerPos = m_modelFBX.GetPosition(); // プレイヤー＝FBX
+    auto playerPos = m_player.Position(); // プレイヤー＝FBX
     m_camCtl.UpdateOrbitMouse(m_input, &m_physics, m_camera, playerPos);
 
     // ※ FreeFly を使う場合：
@@ -77,8 +74,8 @@ void Direct3D::RenderFrame()
     switch (m_game.Scene().GetCurrent())
     {
     case GameSceneID::Title:    m_textures.SetActive(Image); break;
-    case GameSceneID::Select:   m_textures.SetActive(Image);  break;
-    case GameSceneID::Play:     m_textures.SetActive(Image);  break;
+    case GameSceneID::Select:   m_textures.SetActive(Image); break;
+    case GameSceneID::Play:     m_textures.SetActive(Image); break;
     case GameSceneID::Clear:    m_textures.SetActive(Image); break;
     case GameSceneID::GameOver: m_textures.SetActive(Image); break;
     }
@@ -134,7 +131,7 @@ void Direct3D::RenderFrame()
         swprintf_s(buf, L"Camera: (%.2f, %.2f, %.2f)", camPos.x, camPos.y, camPos.z);
         m_hud.AddLine(buf);
 
-        auto p = m_player.GetPosition();
+        auto p = m_player.Position();
         swprintf_s(buf, L"Player: (%.2f, %.2f, %.2f)", p.x, p.y, p.z);
         m_hud.AddLine(buf);
 
@@ -178,6 +175,9 @@ void Direct3D::Clear()
 
     if (m_dsv) { m_dsv->Release();       m_dsv = nullptr; }
     if (m_depthTex) { m_depthTex->Release();  m_depthTex = nullptr; }
+
+    m_spawner.reset();
+    m_mdlFactory.reset();
 
     CoUninitialize(); // COM 終了
 }
@@ -315,12 +315,12 @@ bool Direct3D::InitEngineObjects()
 
     // GameObject を生成して Model を紐付け
     {
-        //GameObject fbxQuad;
-        //fbxQuad.Initialize(&m_modelQuad);
-        //fbxQuad.SetName(L"Quad");
-        //fbxQuad.SetEnabled(true);
-        //fbxQuad.SetPosition({ 0.0f, 0.5f, 0.0f });
-        //m_objects.emplace_back(std::move(fbxQuad));
+        GameObject fbxQuad;
+        fbxQuad.Initialize(&m_modelQuad);
+        fbxQuad.SetName(L"Quad");
+        fbxQuad.SetEnabled(true);
+        fbxQuad.SetPosition({ 0.0f, 0.5f, 0.0f });
+        m_objects.emplace_back(std::move(fbxQuad));
 
         GameObject fbxObj;
         fbxObj.Initialize(&m_modelFBX);
@@ -335,6 +335,21 @@ bool Direct3D::InitEngineObjects()
     m_physics.Initialize();
     // 例：中心(0,0,0.5)、サイズ(1,1,1) の AABB を追加
     m_physics.AddStaticAABB({ -0.5f, -0.5f, 0.0f }, { 0.5f, 0.5f, 1.0f }); 
+
+
+    // FBX資産登録 / ファクトリ / スポーナ / プレイヤー
+    m_fbxReg.Register(L"Player", FbxAssetDesc{ L"Assets\\player_model.fbx", /*texIndex*/3 });
+    m_mdlFactory = std::make_unique<ModelFactory>(m_device, &m_texShader, &m_cb, &m_textures);
+    m_spawner = std::make_unique<Spawner>(&m_fbxReg, m_mdlFactory.get(), &m_objects);
+
+    // プレイヤーをスポーンして紐付け
+    if (auto* pObj = m_spawner->SpawnFBX(L"Player", { 0.0f, 0.0f, 0.5f }, { 1.0f,1.0f,1.0f }, /*layer*/0, L"Player"))
+    {
+        m_player.Attach(pObj);
+        m_player.SetCapsule(0.35f, 0.90f);
+        m_player.SetMoveSpeed(4.0f);
+        m_player.SetJumpSpeed(6.0f);
+    }
 
     return true;
 }

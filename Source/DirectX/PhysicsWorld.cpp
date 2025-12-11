@@ -53,6 +53,18 @@ RayHit PhysicsWorld::RaycastAABB(FXMVECTOR start, FXMVECTOR end) const
     return out;
 }
 
+RayHit PhysicsWorld::SweepSphereAABB(DirectX::FXMVECTOR start, DirectX::FXMVECTOR end, float radius) const
+{
+    // AABBを「半径分」膨張して RaycastAABB を流用する簡易手法
+  /*   for each box in m_staticAABBs:
+       expanded.min = box.min - (radius, radius, radius)
+       expanded.max = box.max + (radius, radius, radius)
+       IntersectSegmentAABB(start, end, expanded, tmin);*/
+    //   最小tminを記録
+    // 返却：最短のfraction（当たらなければ1.0）
+    return RayHit();
+}
+
 // 簡易接地：AABB の上面にカプセル下端が潜らないよう押し上げ量を返す
 float PhysicsWorld::ResolveCapsuleGround(const XMFLOAT3& pos, float radius, float halfHeight) const
 {

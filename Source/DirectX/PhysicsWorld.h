@@ -26,9 +26,12 @@ public:
     // 線分 Raycast（始点→終点）で最短衝突割合を返す
     RayHit RaycastAABB(DirectX::FXMVECTOR start, DirectX::FXMVECTOR end) const;
 
+    RayHit SweepSphereAABB(DirectX::FXMVECTOR start, DirectX::FXMVECTOR end, float radius) const;
+
     // カプセル接地（最小）：キャラ位置yを押し上げる簡易処理
     float ResolveCapsuleGround(const DirectX::XMFLOAT3& pos, float radius, float halfHeight) const;
 
 private:
     std::vector<AABB> m_staticAABBs;
+
 };
