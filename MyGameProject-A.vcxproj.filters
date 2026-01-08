@@ -227,9 +227,6 @@
     <ClCompile Include="Source\Game\GameOver_Scene.cpp">
       <Filter>Source\Game\Scenes%28Cpp%29</Filter>
     </ClCompile>
-    <ClCompile Include="Source\Game\GameSceneManager.cpp">
-      <Filter>Source\Game</Filter>
-    </ClCompile>
     <ClCompile Include="Source\Game\ModelFactory.cpp">
       <Filter>Source\Game\Scenes%28Cpp%29</Filter>
     </ClCompile>
@@ -237,6 +234,12 @@
       <Filter>Source\Game\Scenes%28Cpp%29</Filter>
     </ClCompile>
     <ClCompile Include="Source\Game\Player.cpp">
+      <Filter>Source\Game\Scenes%28Cpp%29</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\GameSceneManager.cpp">
+      <Filter>Source\Game\Scenes%28Cpp%29</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\FbxAssetRegistry.cpp">
       <Filter>Source\Game\Scenes%28Cpp%29</Filter>
     </ClCompile>
   </ItemGroup>

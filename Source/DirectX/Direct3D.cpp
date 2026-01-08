@@ -30,7 +30,6 @@ bool Direct3D::Initialize(HWND hWnd, int width, int height)
     if (!m_game.Initialize())      return false;
 
     m_hud.Initialize(m_hWnd);
-    //m_game.Initialize();
     return true;
 }
 
@@ -319,14 +318,14 @@ bool Direct3D::InitEngineObjects()
         fbxQuad.Initialize(&m_modelQuad);
         fbxQuad.SetName(L"Quad");
         fbxQuad.SetEnabled(true);
-        fbxQuad.SetPosition({ 0.0f, 0.5f, 0.0f });
+        fbxQuad.SetPosition({ 0.0f, 0.5f, -0.5f });
         m_objects.emplace_back(std::move(fbxQuad));
 
         GameObject fbxObj;
         fbxObj.Initialize(&m_modelFBX);
         fbxObj.SetName(L"FBX");
         fbxObj.SetEnabled(true);
-        fbxObj.SetPosition({ 0.0f, 0.0f, 0.5f });
+        fbxObj.SetPosition({ 0.0f, -1.5f, 0.5f });
         m_objects.emplace_back(std::move(fbxObj));
 
     } 

@@ -56,7 +56,7 @@ RayHit PhysicsWorld::RaycastAABB(FXMVECTOR start, FXMVECTOR end) const
 RayHit PhysicsWorld::SweepSphereAABB(DirectX::FXMVECTOR start, DirectX::FXMVECTOR end, float radius) const
 {
     // AABBを「半径分」膨張して RaycastAABB を流用する簡易手法
-  /*   for each box in m_staticAABBs:
+ /*    for each box in m_staticAABBs:
        expanded.min = box.min - (radius, radius, radius)
        expanded.max = box.max + (radius, radius, radius)
        IntersectSegmentAABB(start, end, expanded, tmin);*/

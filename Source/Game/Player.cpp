@@ -39,7 +39,7 @@ void Player::Update(const Input& input, PhysicsWorld& physics, double dt)
     // 地面押し上げ量（接地判定）
     float pushUp = physics.ResolveCapsuleGround(p, m_radius, m_halfHeight);
     if (pushUp > 0.0f) {           // 接地
-        p.y += pushUp;
+        //p.y += pushUp;
         if (m_velY < 0.f) m_velY = 0.f;
         m_onGround = true;
     }

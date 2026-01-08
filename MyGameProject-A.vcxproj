@@ -203,6 +203,7 @@
     <ClCompile Include="Source\DirectX\TexShader.cpp" />
     <ClCompile Include="Source\DirectX\Texture.cpp" />
     <ClCompile Include="Source\DirectX\TransformCB.cpp" />
+    <ClCompile Include="Source\Game\FbxAssetRegistry.cpp" />
     <ClCompile Include="Source\Game\GameOver_Scene.cpp" />
     <ClCompile Include="Source\Game\GameSceneManager.cpp" />
     <ClCompile Include="Source\Game\ModelFactory.cpp" />
