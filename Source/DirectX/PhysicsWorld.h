@@ -26,6 +26,7 @@ public:
     // 線分 Raycast（始点→終点）で最短衝突割合を返す
     RayHit RaycastAABB(DirectX::FXMVECTOR start, DirectX::FXMVECTOR end) const;
 
+    // 球スイープ（水平移動向け）。AABBを半径分だけ膨張して線分交差を流用
     RayHit SweepSphereAABB(DirectX::FXMVECTOR start, DirectX::FXMVECTOR end, float radius) const;
 
     // カプセル接地（最小）：キャラ位置yを押し上げる簡易処理

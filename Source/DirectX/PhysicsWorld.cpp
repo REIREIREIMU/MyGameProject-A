@@ -53,16 +53,31 @@ RayHit PhysicsWorld::RaycastAABB(FXMVECTOR start, FXMVECTOR end) const
     return out;
 }
 
-RayHit PhysicsWorld::SweepSphereAABB(DirectX::FXMVECTOR start, DirectX::FXMVECTOR end, float radius) const
+RayHit PhysicsWorld::SweepSphereAABB(FXMVECTOR start, FXMVECTOR end, float radius) const
 {
-    // AABB‚ğu”¼Œa•ªv–c’£‚µ‚Ä RaycastAABB ‚ğ—¬—p‚·‚éŠÈˆÕè–@
- /*    for each box in m_staticAABBs:
-       expanded.min = box.min - (radius, radius, radius)
-       expanded.max = box.max + (radius, radius, radius)
-       IntersectSegmentAABB(start, end, expanded, tmin);*/
-    //   Å¬tmin‚ğ‹L˜^
-    // •Ô‹pFÅ’Z‚Ìfractioni“–‚½‚ç‚È‚¯‚ê‚Î1.0j
-    return RayHit();
+
+    RayHit out{};
+    float bestT = 1.0f;
+
+    for (const auto& box : m_staticAABBs)
+    {
+        // AABB ‚ğ‹…”¼Œa•ª‚¾‚¯–c’£i…•½‚ªå—p“r‚¾‚ªAˆÀ‘S‚Ì‚½‚ßXYZ‚Æ‚à–c’£j
+        AABB expanded;
+        expanded.min = { box.min.x - radius, box.min.y - radius, box.min.z - radius };
+        expanded.max = { box.max.x + radius, box.max.y + radius, box.max.z + radius };
+
+        float tmin = 0.0f;
+        if (IntersectSegmentAABB(start, end, expanded, tmin))
+        {
+            if (tmin >= 0.0f && tmin <= bestT) {
+                bestT = tmin;
+                out.hit = true;
+            }
+        }
+    }
+    out.fraction = bestT;
+    return out;
+
 }
 
 // ŠÈˆÕÚ’nFAABB ‚Ìã–Ê‚ÉƒJƒvƒZƒ‹‰º’[‚ªö‚ç‚È‚¢‚æ‚¤‰Ÿ‚µã‚°—Ê‚ğ•Ô‚·
