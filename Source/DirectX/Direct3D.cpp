@@ -59,7 +59,7 @@ void Direct3D::RenderFrame()
     m_states.BindDefaultOpaque(m_context);
 
     // 5) プレイヤー更新（移動・ジャンプ・接地）
-    m_player.Update(m_input, m_physics, dt);
+    m_player.Update(m_input,m_camera, m_physics, dt);
    
     // 5) カメラ更新（統合版）
     // TPS モードを優先。必要なら条件で FreeFly へ切替可。

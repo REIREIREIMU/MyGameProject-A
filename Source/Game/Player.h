@@ -1,6 +1,7 @@
 #pragma once
 #include "Source/DirectX/GameObject.h"
 #include "Source/DirectX/PhysicsWorld.h"
+#include "Source/DirectX/Camera.h"
 #include "Source/Game/Gravity.h"
 
 class Player
@@ -13,7 +14,10 @@ public:
     void Reset() { m_velY = 0.0f; m_onGround = false; }
 
     // 入力に応じた移動・ジャンプ、物理接地
-    void Update(const Input& input, PhysicsWorld& physics, double dt);
+    void Update(const Input& input,
+        const Camera& cam,
+        PhysicsWorld& physics,
+        double dt);
 
     DirectX::XMFLOAT3 Position() const;
 private:
