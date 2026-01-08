@@ -4,6 +4,7 @@
 #include "FbxAssetRegistry.h"
 #include "ModelFactory.h"
 #include "Source/DirectX/GameObject.h"
+#include "Source/DirectX/PhysicsWorld.h"
 
 class Spawner {
 public:
@@ -16,6 +17,14 @@ public:
         const DirectX::XMFLOAT3& pos,
         const DirectX::XMFLOAT3& scale = { 1,1,1 },
         int layer = 0, const std::wstring& tag = L"");
+
+    // è·äQï®ÉXÉ|Å[ÉìÅ{AABBìoò^Åié≤ëµÇ¶Åj
+    GameObject* SpawnObstacleFBXAndRegisterAABB(const std::wstring& key,
+        const DirectX::XMFLOAT3& pos,
+        const DirectX::XMFLOAT3& halfExtents,
+        PhysicsWorld* physics,
+        const DirectX::XMFLOAT3& scale = { 1,1,1 },
+        int layer = 0, const std::wstring& tag = L"Obstacle");
 
 private:
     FbxAssetRegistry* m_registry = nullptr;

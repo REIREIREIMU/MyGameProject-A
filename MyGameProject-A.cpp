@@ -60,13 +60,20 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow)
     // 3. Direct3D 初期化
     Direct3D d3d;
     g_pD3D = &d3d; // WndProcから参照
-
     if (!d3d.Initialize(hWnd, 1080, 720)) return 0;
 
+    // ここでプレイヤー初期位置を設定（Game側APIを利用）
+    PlayerSpawnConfig cfg;
+    cfg.position = { 2.0f, 0.0f, -1.5f };  // X,Zで前後左右を調整
+    cfg.scale = { 1.2f, 1.2f, 1.2f };      // モデルの拡大率
+    cfg.yawDeg = 180.0f;                   // 初期向き（度）
+    d3d.SceneApp().SetPlayerSpawn(cfg);    // ← GameAppへのアクセサをDirect3Dに追加済みならこう書けます
+
+    // 4. ウィンドウ表示
     ShowWindow(hWnd, nCmdShow);
     UpdateWindow(hWnd);
 
-    // 4. メッセージループ
+    // 5. メッセージループ
     MSG msg = {};
     while (msg.message != WM_QUIT)
     {
@@ -77,12 +84,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow)
         }
         else
         {
-            // 5. 毎フレーム描画（シーンごとの制御）
+            // 6. 毎フレーム描画（シーンごとの制御）
             d3d.RenderFrame();
         }
     }
 
-    // 6. 後始末
+    // 7. 後始末
     d3d.Clear();
     UnregisterClass(wc.lpszClassName, wc.hInstance);
     return (int)msg.wParam;

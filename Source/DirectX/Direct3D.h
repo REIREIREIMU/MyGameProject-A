@@ -63,6 +63,8 @@ public:
         m_input.OnMouseMessage(msg, wParam, lParam);
     }
 
+    GameApp& SceneApp() { return m_game; }
+
 private:
     // D3D11 ÉRÉA
     HWND m_hWnd = nullptr;
@@ -134,5 +136,4 @@ private:
     std::unordered_map<GameObject*, TransformAccum> m_objAccum;
 
     static constexpr float kMinScale = 0.001f; // èkëﬁñhé~
-
 };
