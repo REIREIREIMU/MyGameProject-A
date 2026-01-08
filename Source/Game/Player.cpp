@@ -31,11 +31,24 @@ void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics
     camR = XMVector3Normalize(camR);
 
     // --- 水平移動（WASD）
+    
+    //float dx = 0.f, dz = 0.f;
+    //if (input.IsKey('W')) dz += 1.f;
+    //if (input.IsKey('S')) dz -= 1.f;
+    //if (input.IsKey('D')) dx += 1.f;
+    //if (input.IsKey('A')) dx -= 1.f;
+
     XMVECTOR move = XMVectorZero();
     if (input.IsKey('W')) move = XMVectorAdd(move, camF);
     if (input.IsKey('S')) move = XMVectorSubtract(move, camF);
     if (input.IsKey('D')) move = XMVectorAdd(move, camR);
     if (input.IsKey('A')) move = XMVectorSubtract(move, camR);
+
+    // 正規化 & スピード
+    /*float len = std::sqrt(dx * dx + dz * dz);
+    if (len > 1e-6f) { dx /= len; dz /= len; }
+    dx *= m_moveSpeed * static_cast<float>(dt);
+    dz *= m_moveSpeed * static_cast<float>(dt);*/
 
     // 長さ（XZ平面）を算出して正規化＋速度反映
     float len = XMVectorGetX(XMVector3Length(move));
@@ -67,6 +80,7 @@ void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics
     // ここでは最小限のPoC：移動先にAABBがある場合は押し戻し（将来Capsuleスイープへ拡張）
     XMFLOAT3 mv; XMStoreFloat3(&mv, move);
     XMVECTOR start = XMVectorSet(p.x, p.y, p.z, 1);
+    //XMVECTOR end = XMVectorSet(p.x + dx, p.y, p.z + dz, 1);
     XMVECTOR end = XMVectorSet(p.x + mv.x, p.y, p.z + mv.z, 1);
 
     // （簡易）線分スイープで近接判定 → 交差が近ければ縮退
@@ -74,15 +88,11 @@ void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics
     float f = hit.hit ? hit.fraction : 1.0f;
 
     // 近接なら減衰して止める（0.95はマージン）
-    p.x += mv.x * f * 0.95f; // 少し減衰をかけて壁近傍停止
+    p.x += mv.x * f * 0.95f;
     p.z += mv.z * f * 0.95f;
 
+    //p.x += dx * f * 0.95f; // 少し減衰をかけて壁近傍停止
+    //p.z += dz * f * 0.95f;
+
     mdl->SetPosition(p);  // 更新 
-
-    // XZ平面での向き（Yaw）を取り出し（atan2）
-    float yawRad = std::atan2(XMVectorGetX(camF), XMVectorGetZ(camF));
-    float yawDeg = DirectX::XMConvertToDegrees(yawRad);
-
-    // 反映
-    mdl->SetRotationEuler({ 0.0f, yawDeg, 0.0f });  // 毎フレーム、カメラの向きへ顔を向ける
 }

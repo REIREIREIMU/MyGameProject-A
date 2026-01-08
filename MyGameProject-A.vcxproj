@@ -180,7 +180,6 @@
     <ClInclude Include="Source\Game\Play_Scene.h" />
     <ClInclude Include="Source\Game\Clear_Scene.h" />
     <ClInclude Include="Source\Game\Select_Scene.h" />
-    <ClInclude Include="Source\Game\SpawnConfig.h" />
     <ClInclude Include="Source\Game\Spawner.h" />
     <ClInclude Include="Source\Game\Title_Scene.h" />
     <ClInclude Include="targetver.h" />

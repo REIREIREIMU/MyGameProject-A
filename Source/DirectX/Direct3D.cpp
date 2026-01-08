@@ -335,30 +335,15 @@ bool Direct3D::InitEngineObjects()
     // 例：中心(0,0,0.5)、サイズ(1,1,1) の AABB を追加
     m_physics.AddStaticAABB({ -0.5f, -0.5f, 0.0f }, { 0.5f, 0.5f, 1.0f }); 
 
+
     // FBX資産登録 / ファクトリ / スポーナ / プレイヤー
     m_fbxReg.Register(L"Player", FbxAssetDesc{ L"Assets\\player_model.fbx", /*texIndex*/3 });
     m_mdlFactory = std::make_unique<ModelFactory>(m_device, &m_texShader, &m_cb, &m_textures);
     m_spawner = std::make_unique<Spawner>(&m_fbxReg, m_mdlFactory.get(), &m_objects);
 
-    m_fbxReg.Register(L"Crate", FbxAssetDesc{ L"Assets\\model.fbx", /*texIndex*/2 });
-
-    // 例：クレート障害物（1m立方体）をスポーンし、物理へAABB登録
-    if (m_spawner) {
-        XMFLOAT3 pos = { 1.5f, 0.0f, 0.5f };
-        XMFLOAT3 half = { 0.5f, 0.5f, 0.5f };            // 1m立方体
-        m_spawner->SpawnObstacleFBXAndRegisterAABB(L"Crate", pos, half, &m_physics, { 1,1,1 }, /*layer*/0, L"Crate");
-    }
-
-    // Game側のスポーン設定を取得して反映
-    const PlayerSpawnConfig& cfg = m_game.PlayerSpawn();
-
     // プレイヤーをスポーンして紐付け
-    if (auto* pObj = m_spawner->SpawnFBX(L"Player", cfg.position, cfg.scale, /*layer*/0, L"Player"))
+    if (auto* pObj = m_spawner->SpawnFBX(L"Player", { 0.0f, 0.0f, 0.5f }, { 1.0f,1.0f,1.0f }, /*layer*/0, L"Player"))
     {
-        // 初期Y回転（度）を適用
-        if (Model* mdl = pObj->GetModel()) {
-            mdl->SetRotationEuler({ 0.0f, cfg.yawDeg, 0.0f });
-        }
         m_player.Attach(pObj);
         m_player.SetCapsule(0.35f, 0.90f);
         m_player.SetMoveSpeed(4.0f);

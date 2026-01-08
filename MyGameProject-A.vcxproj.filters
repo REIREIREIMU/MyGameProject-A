@@ -156,9 +156,6 @@
     <ClInclude Include="Source\Game\Player.h">
       <Filter>Source\Game\Scenes%28H%29</Filter>
     </ClInclude>
-    <ClInclude Include="Source\Game\SpawnConfig.h">
-      <Filter>Source\Game\Scenes%28H%29</Filter>
-    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Source\DirectX\Quad.cpp">
