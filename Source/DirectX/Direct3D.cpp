@@ -377,10 +377,10 @@ bool Direct3D::InitEngineObjects()
     if (m_spawner)
     {
        
-        // 例：地面ブロック
+        // 例：地面ブロック 
         m_spawner->SpawnObstacleFromModelBounds(
-            L"Ground",           
-            /*pos*/ { 0.0f, 0.0f, 0.5f },
+            L"Ground",
+            /*pos*/{ 0.0f, 0.0f, 0.5f },
             &m_physics,
             /*scale*/{ 1,1,1 },
             /*rot*/{ 0,0,0 },
@@ -388,10 +388,11 @@ bool Direct3D::InitEngineObjects()
             /*tag*/  L"Ground"
         );
 
+
         // 例：白いクレート（障害物）— 見た目通りの当たり
         m_spawner->SpawnObstacleFromModelBounds(
             L"Crate",
-            /*pos*/{ 1.0f, 0.0f, 0.5f },
+            /*pos*/{ 1.0f, 1.0f, 0.5f },
             &m_physics,
             /*scale*/{ 1,1,1 },
             /*rot*/{ 0,0,0 },
