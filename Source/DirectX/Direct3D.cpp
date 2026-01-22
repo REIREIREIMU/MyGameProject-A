@@ -1,12 +1,10 @@
-#include "Direct3D.h"
+ï»¿#include "Direct3D.h"
 #include <d3dcompiler.h>
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "d3dcompiler.lib")
-
-#include <windows.h>    // max ‚Æ min ‚ğg‚¤‚½‚ßg—p
+#include <windows.h>
 #undef max
 #undef min
-
 using namespace DirectX;
 
 bool Direct3D::Initialize(HWND hWnd, int width, int height)
@@ -15,170 +13,213 @@ bool Direct3D::Initialize(HWND hWnd, int width, int height)
     m_width = width;
     m_height = height;
 
-    // COM ‰Šú‰»iWIC ‚È‚Çj
+    // COM åˆæœŸåŒ–ï¼ˆWICãªã©ï¼‰
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 
     if (!CreateDeviceAndSwapChain()) return false;
-    if (!CreateRenderTarget())       return false;
-    if (!CreateDepthStencil())       return false;
+    if (!CreateRenderTarget()) return false;
+    if (!CreateDepthStencil()) return false;
     SetViewport();
 
-    if (!InitEngineObjects())        return false;
+    // ãƒ©ãƒ³ã‚¿ã‚¤ãƒ ç³»
     if (!m_states.Initialize(m_device)) return false;
-
-    if (!m_input.Initialize(hWnd)) return false;
-    if (!m_game.Initialize())      return false;
-
+    if (!m_input.Initialize(hWnd))      return false;
+    if (!m_game.Initialize())           return false;
     m_hud.Initialize(m_hWnd);
+
+    // ã‚¨ãƒ³ã‚¸ãƒ³å†…ã®ã‚ªãƒ–ã‚¸ã‚§ã‚¯ãƒˆåˆæœŸåŒ–ï¼ˆã‚·ã‚§ãƒ¼ãƒ€/CB/ãƒ†ã‚¯ã‚¹ãƒãƒ£/ãƒ¢ãƒ‡ãƒ«ç­‰ï¼‰
+    if (!InitEngineObjects()) return false;
+
     return true;
 }
 
 void Direct3D::RenderFrame()
 {
-    // 1) “ü—ÍXV
+    // 1) å…¥åŠ›æ›´æ–°
     m_timer.Tick();
     const double dt = m_timer.DeltaSeconds();
     m_input.Update();
 
-    // 2) I—¹—v‹iESCj
+    // 2) çµ‚äº†è¦æ±‚ï¼ˆESCï¼‰
     if (m_input.QuitRequested())
     {
         PostQuitMessage(0);
         return;
     }
 
-    // 3) ƒQ[ƒ€‘¤ƒV[ƒ“XVi“ü—ÍEŠÔj
+    // 3) ã‚²ãƒ¼ãƒ ã‚·ãƒ¼ãƒ³æ›´æ–°ï¼ˆå…¥åŠ›ãƒ»æ™‚é–“ï¼‰
     m_game.Update(m_input, dt);
 
-    // 4) ”wŒiƒNƒŠƒA
+    // ç¾åœ¨ã‚·ãƒ¼ãƒ³ã¨çŠ¶æ…‹
+    const GameSceneID cur = m_game.Scene().GetCurrent();
     GameSceneState gst = m_game.Scene().GetState();
+
+    // 4) èƒŒæ™¯ã‚¯ãƒªã‚¢
     m_context->ClearRenderTargetView(m_rtv, gst.clearColor);
     m_context->ClearDepthStencilView(m_dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
 
-    // •s“§–¾•`‰æƒXƒe[ƒg
+    // ä¸é€æ˜æç”»ã‚¹ãƒ†ãƒ¼ãƒˆï¼ˆ3Dæãå ´åˆã«å‚™ãˆã¦å…ˆã«é©ç”¨ã—ã¦ãŠãï¼‰
     m_states.BindDefaultOpaque(m_context);
 
-    // 5) ƒvƒŒƒCƒ„[XViˆÚ“®EƒWƒƒƒ“ƒvEÚ’nj
-    m_player.Update(m_input,m_camera, m_physics, dt);
-   
-    // 5) ƒJƒƒ‰XVi“‡”Åj
-    // TPS ƒ‚[ƒh‚ğ—DæB•K—v‚È‚çğŒ‚Å FreeFly ‚ÖØ‘Ö‰ÂB
-    auto playerPos = m_player.Position(); // ƒvƒŒƒCƒ„[FBX
-    m_camCtl.UpdateOrbitMouse(m_input, &m_physics, m_camera, playerPos);
-
-    // ¦ FreeFly ‚ğg‚¤ê‡F
-    // m_camCtl.UpdateFree(m_input, m_camera);
-
-    // 6) ƒV[ƒ“Šù’è‚ÅƒeƒNƒXƒ`ƒƒØ‘Ö
-    switch (m_game.Scene().GetCurrent())
+    // --- â˜…ã“ã“ã‹ã‚‰åˆ†å²ï¼šPlay ä»¥å¤–ã¯3Déè¡¨ç¤ºï¼‹ä¸­å¤®æ–‡å­—ã®ã¿ ---
+    if (cur != GameSceneID::Play)
     {
-    case GameSceneID::Title:    m_textures.SetActive(Image); break;
-    case GameSceneID::Select:   m_textures.SetActive(Image); break;
-    case GameSceneID::Play:     m_textures.SetActive(Image); break;
-    case GameSceneID::Clear:    m_textures.SetActive(Image); break;
-    case GameSceneID::GameOver: m_textures.SetActive(Image); break;
+        if (cur == GameSceneID::Select && m_texSelectBG >= 0)
+        {
+            // 1) ãƒ•ãƒ«ã‚¹ã‚¯ãƒªãƒ¼ãƒ³å°‚ç”¨ã‚·ã‚§ãƒ¼ãƒ€
+            m_shaderFSQ.Set(m_context);
+
+            // 2) b0 ã¯ä½¿ã‚ãªã„ãŒã€å…±é€šã‚³ãƒ¼ãƒ‰ã¨ã—ã¦æ’ç­‰è¡Œåˆ—ã‚’æ¸¡ã—ã¦ãŠãï¼ˆç„¡å®³ï¼‰
+            using namespace DirectX;
+            XMMATRIX I = XMMatrixIdentity();
+            m_cb.Update(m_context, I, I);
+            m_cb.BindVS(m_context);
+
+            // 3) èƒŒæ™¯ãƒ†ã‚¯ã‚¹ãƒãƒ£ï¼ˆt0/s0ï¼‰
+            m_textures.SetActive(m_texSelectBG);
+            m_textures.BindPS(m_context, 0);
+
+            // 4) IA ã¯ãƒ¬ã‚¤ã‚¢ã‚¦ãƒˆ nullptr, VB/IB ãªã—ã€ãƒˆãƒãƒ­ã‚¸ã ã‘ä¸‰è§’å½¢ãƒªã‚¹ãƒˆ
+            m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+            // 5) ä¸é€æ˜ã‚¹ãƒ†ãƒ¼ãƒˆï¼ˆãƒ‡ãƒ•ã‚©ãƒ«ãƒˆï¼‰
+            m_states.BindDefaultOpaque(m_context);
+
+            // 6) 3é ‚ç‚¹ã ã‘æã
+            m_context->Draw(3, 0);
+        }
+
+        // HUD: å·¦ä¸Šæƒ…å ±ï¼ˆFPSãªã©ï¼‰ã¯ãã®ã¾ã¾ï¼ˆå¿…è¦ãªã‘ã‚Œã°ã‚³ãƒ¡ãƒ³ãƒˆã‚¢ã‚¦ãƒˆå¯ï¼‰
+        {
+            wchar_t buf[256];
+            swprintf_s(buf, L"FPS: %.1f", dt > 0.0 ? (1.0 / dt) : 0.0);
+            m_hud.AddLine(buf);
+            auto camPos = m_camera.GetPosition();
+            swprintf_s(buf, L"Camera: (%.2f, %.2f, %.2f)", camPos.x, camPos.y, camPos.z);
+            m_hud.AddLine(buf);
+            swprintf_s(buf, L"Scene: %s", m_game.Scene().CurrentName());
+            m_hud.AddLine(buf);
+            m_hud.Render(); // å·¦ä¸Š
+        }
+
+        // ç”»é¢ä¸­å¤®ã®ã‚¿ã‚¤ãƒˆãƒ«è¡¨ç¤ºï¼ˆå¿…è¦ãªã‚·ãƒ¼ãƒ³ã ã‘ï¼‰
+        switch (cur)
+        {
+        case GameSceneID::Title:
+            m_hud.RenderCentered(L"START");     // Title
+            break;
+        case GameSceneID::GameOver:
+            m_hud.RenderCentered(L"GAMEOVER");  // GameOver
+            break;
+        case GameSceneID::Clear:
+            m_hud.RenderCentered(L"CLEAR");     // Clear
+            break;
+        case GameSceneID::Select:
+            // æŒ‡å®šãŒãªã„ãŸã‚è¡¨ç¤ºãªã—ï¼ˆå¿…è¦ãªã‚‰ m_hud.RenderCentered(L"SELECT");ï¼‰
+            break;
+        default:
+            break;
+        }
+
+        // 3D ã¯æã‹ãªã„ï¼ˆãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼ãƒ»ã‚ªãƒ–ã‚¸ã‚§ã‚¯ãƒˆæ›´æ–°/æç”»ã‚¹ã‚­ãƒƒãƒ—ï¼‰
+        m_swapChain->Present(1, 0);
+        return;
     }
 
-    // 7) XYZ‘Î‰ Transform ‰ÁZi‰ñ“]EŠg‘åEˆÚ“®j
+    // --- â˜…ã“ã“ã‹ã‚‰Playã®ã¿ï¼šå¾“æ¥ã©ãŠã‚Šãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼/ã‚«ãƒ¡ãƒ©æ›´æ–°ï¼‹3Dæç”» ---
+
+    // 5) ãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼æ›´æ–°ï¼ˆç§»å‹•ãƒ»ã‚¸ãƒ£ãƒ³ãƒ—ãƒ»æ¥åœ°ï¼‰
+    m_player.Update(m_input, m_camera, m_physics, dt);
+
+    // 6) ã‚«ãƒ¡ãƒ©æ›´æ–°ï¼ˆTPS Orbit ã‚’å„ªå…ˆï¼‰
+    auto playerPos = m_player.Position();
+    m_camera.UpdateOrbitMouse(m_input, &m_physics, playerPos);
+
+    // 7') ã‚·ãƒ¼ãƒ³æ¼”å‡ºï¼ˆå›è»¢/æ‹¡å¤§/ç§»å‹•ï¼‰ã‚’å…¨ã‚ªãƒ–ã‚¸ã‚§ã‚¯ãƒˆã«é©ç”¨
     for (auto& obj : m_objects)
     {
         Model* mdl = obj.GetModel();
         if (!mdl) continue;
 
-        // 7-1) —İÏ Transform ‚ÌQÆi‰‰ñ‚È‚ç‰Šú‰»j
         TransformAccum& acc = m_objAccum[&obj];
 
-        // 7-2) ‰ñ“]iEuler“xjFrad/s * dt ‚ğ “x‚ÖŠ·Z‚µ‚Ä‰ÁZ
-        {
-            const float rx = static_cast<float>(gst.rotateSpeed3[0] * dt);
-            const float ry = static_cast<float>(gst.rotateSpeed3[1] * dt);
-            const float rz = static_cast<float>(gst.rotateSpeed3[2] * dt);
+        // å›è»¢
+        const float rx = static_cast<float>(gst.rotateSpeed3[0] * dt);
+        const float ry = static_cast<float>(gst.rotateSpeed3[1] * dt);
+        const float rz = static_cast<float>(gst.rotateSpeed3[2] * dt);
+        if (gst.rotateEnable[0]) acc.rotDeg.x += DirectX::XMConvertToDegrees(rx);
+        if (gst.rotateEnable[1]) acc.rotDeg.y += DirectX::XMConvertToDegrees(ry);
+        if (gst.rotateEnable[2]) acc.rotDeg.z += DirectX::XMConvertToDegrees(rz);
 
-            if (gst.rotateEnable[0]) acc.rotDeg.x += DirectX::XMConvertToDegrees(rx);
-            if (gst.rotateEnable[1]) acc.rotDeg.y += DirectX::XMConvertToDegrees(ry);
-            if (gst.rotateEnable[2]) acc.rotDeg.z += DirectX::XMConvertToDegrees(rz);
-        }
+        // æ‹¡å¤§ï¼ˆä¸‹é™ã‚¯ãƒ©ãƒ³ãƒ—ï¼‰
+        if (gst.scaleEnable[0]) acc.scale.x = std::max(kMinScale, acc.scale.x + static_cast<float>(gst.scaleRate3[0] * dt));
+        if (gst.scaleEnable[1]) acc.scale.y = std::max(kMinScale, acc.scale.y + static_cast<float>(gst.scaleRate3[1] * dt));
+        if (gst.scaleEnable[2]) acc.scale.z = std::max(kMinScale, acc.scale.z + static_cast<float>(gst.scaleRate3[2] * dt));
 
-        // 7-3) Šg‘åiScalejFrate/s * dt ‚ğ‰ÁZA‰ºŒÀƒNƒ‰ƒ“ƒv
-        {
-            if (gst.scaleEnable[0]) acc.scale.x = std::max(kMinScale, acc.scale.x + static_cast<float>(gst.scaleRate3[0] * dt));
-            if (gst.scaleEnable[1]) acc.scale.y = std::max(kMinScale, acc.scale.y + static_cast<float>(gst.scaleRate3[1] * dt));
-            if (gst.scaleEnable[2]) acc.scale.z = std::max(kMinScale, acc.scale.z + static_cast<float>(gst.scaleRate3[2] * dt));
-        }
+        // å¹³è¡Œç§»å‹•ï¼ˆãƒ¯ãƒ¼ãƒ«ãƒ‰åº§æ¨™ã§ç›´æ¥ï¼‰
+        DirectX::XMFLOAT3 p = mdl->GetPosition();
+        if (gst.moveEnable[0]) p.x += static_cast<float>(gst.moveSpeed3[0] * dt);
+        if (gst.moveEnable[1]) p.y += static_cast<float>(gst.moveSpeed3[1] * dt);
+        if (gst.moveEnable[2]) p.z += static_cast<float>(gst.moveSpeed3[2] * dt);
+        mdl->SetPosition(p);
 
-        // 7-4) •½sˆÚ“®iPositionjFspeed/s * dt ‚ğŒ»İˆÊ’u‚É‰ÁZiƒ[ƒ‹ƒhÀ•Wj
-        {
-            DirectX::XMFLOAT3 p = mdl->GetPosition();
-            if (gst.moveEnable[0]) p.x += static_cast<float>(gst.moveSpeed3[0] * dt);
-            if (gst.moveEnable[1]) p.y += static_cast<float>(gst.moveSpeed3[1] * dt);
-            if (gst.moveEnable[2]) p.z += static_cast<float>(gst.moveSpeed3[2] * dt);
-            mdl->SetPosition(p);
-        }
-
-        // 7-5) —İÏ‚µ‚½‰ñ“]EƒXƒP[ƒ‹‚ğ Model ‚Ö“K—p
+        // ç´¯ç©ã—ãŸå›è»¢ãƒ»ã‚¹ã‚±ãƒ¼ãƒ«ã‚’é©ç”¨
         mdl->SetRotationEuler(acc.rotDeg);
         mdl->SetScale(acc.scale);
     }
 
-    // HUD ƒeƒLƒXƒg
+    // HUD å·¦ä¸Šï¼ˆFPSç­‰ï¼‰
     {
         wchar_t buf[256];
         swprintf_s(buf, L"FPS: %.1f", dt > 0.0 ? (1.0 / dt) : 0.0);
         m_hud.AddLine(buf);
-       
         auto camPos = m_camera.GetPosition();
         swprintf_s(buf, L"Camera: (%.2f, %.2f, %.2f)", camPos.x, camPos.y, camPos.z);
         m_hud.AddLine(buf);
-
         auto p = m_player.Position();
         swprintf_s(buf, L"Player: (%.2f, %.2f, %.2f)", p.x, p.y, p.z);
         m_hud.AddLine(buf);
-
         swprintf_s(buf, L"Scene: %s", m_game.Scene().CurrentName());
         m_hud.AddLine(buf);
-
-        // HUD •\¦
         m_hud.Render();
     }
 
-    // 8) •`‰æiGameObject Œo—Rj
+    // 8) 3Dæç”»
     for (auto& obj : m_objects)
     {
         obj.Update(m_input, static_cast<float>(dt));
         obj.Render(m_context, m_camera);
     }
 
-    // 9) •\¦
+    // 9) è¡¨ç¤º
     m_swapChain->Present(1, 0);
-
 }
 
 void Direct3D::Clear()
 {
-    // Model Œãn––
-    m_modelQuad.Release();
+    // Model å¾Œå§‹æœ«
     m_modelFBX.Release();
     m_objects.clear();
 
-    // ‹¤—LƒŠƒ\[ƒXŒãn––
+    // å…±æœ‰ãƒªã‚½ãƒ¼ã‚¹å¾Œå§‹æœ«
     m_textures.Release();
-    m_texShader.Release();
+    m_shaderBasic.Release();
     m_cb.Release();
     m_states.Release();
 
-    // D3D11 Œãn––
+    // D3D11 å¾Œå§‹æœ«
     if (m_rtv) { m_rtv->Release();       m_rtv = nullptr; }
     if (m_swapChain) { m_swapChain->Release(); m_swapChain = nullptr; }
     if (m_context) { m_context->Release();   m_context = nullptr; }
     if (m_device) { m_device->Release();    m_device = nullptr; }
-
     if (m_dsv) { m_dsv->Release();       m_dsv = nullptr; }
     if (m_depthTex) { m_depthTex->Release();  m_depthTex = nullptr; }
 
+    if (m_vbFSQ) { m_vbFSQ->Release(); m_vbFSQ = nullptr; }
+    if (m_ibFSQ) { m_ibFSQ->Release(); m_ibFSQ = nullptr; }
     m_spawner.reset();
-    m_mdlFactory.reset();
 
-    CoUninitialize(); // COM I—¹
+    CoUninitialize(); // COM çµ‚äº†
 }
 
 bool Direct3D::CreateDeviceAndSwapChain()
@@ -192,12 +233,10 @@ bool Direct3D::CreateDeviceAndSwapChain()
     sd.OutputWindow = m_hWnd;
     sd.SampleDesc.Count = 1;
     sd.Windowed = TRUE;
-
     UINT flags = 0;
 #ifdef _DEBUG
     flags |= D3D11_CREATE_DEVICE_DEBUG;
 #endif
-
     HRESULT hr = D3D11CreateDeviceAndSwapChain(
         nullptr, D3D_DRIVER_TYPE_HARDWARE,
         nullptr, flags,
@@ -214,12 +253,11 @@ bool Direct3D::CreateRenderTarget()
     ID3D11Texture2D* backBuffer = nullptr;
     HRESULT hr = m_swapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&backBuffer);
     if (FAILED(hr) || !backBuffer) return false;
-
     hr = m_device->CreateRenderTargetView(backBuffer, nullptr, &m_rtv);
     backBuffer->Release();
     if (FAILED(hr) || !m_rtv) return false;
 
-    // OM ƒZƒbƒgiRTV ‚Ì‚İB•K—v‚È‚ç DSV ‚ğ’Ç‰Áj
+    // OM ã« RTV ã‚’ã‚»ãƒƒãƒˆ
     m_context->OMSetRenderTargets(1, &m_rtv, nullptr);
     return true;
 }
@@ -227,23 +265,19 @@ bool Direct3D::CreateRenderTarget()
 void Direct3D::SetViewport()
 {
     D3D11_VIEWPORT vp = {};
-    vp.TopLeftX = 0.0f;
-    vp.TopLeftY = 0.0f;
+    vp.TopLeftX = 0.0f; vp.TopLeftY = 0.0f;
     vp.Width = static_cast<float>(m_width);
     vp.Height = static_cast<float>(m_height);
-    vp.MinDepth = 0.0f;
-    vp.MaxDepth = 1.0f;
+    vp.MinDepth = 0.0f; vp.MaxDepth = 1.0f;
     m_context->RSSetViewports(1, &vp);
 }
 
 bool Direct3D::CreateDepthStencil()
 {
-    // DepthStencil ƒeƒNƒXƒ`ƒƒ
+    // DepthStencil ãƒ†ã‚¯ã‚¹ãƒãƒ£
     D3D11_TEXTURE2D_DESC dtd{};
-    dtd.Width = m_width;
-    dtd.Height = m_height;
-    dtd.MipLevels = 1;
-    dtd.ArraySize = 1;
+    dtd.Width = m_width; dtd.Height = m_height;
+    dtd.MipLevels = 1; dtd.ArraySize = 1;
     dtd.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
     dtd.SampleDesc.Count = 1;
     dtd.Usage = D3D11_USAGE_DEFAULT;
@@ -259,93 +293,122 @@ bool Direct3D::CreateDepthStencil()
     hr = m_device->CreateDepthStencilView(m_depthTex, &dsvd, &m_dsv);
     if (FAILED(hr) || !m_dsv) return false;
 
-    // OM‚É RTV+DSV ‚ğƒZƒbƒg
+    // OM ã« RTV+DSV ã‚’ã‚»ãƒƒãƒˆ
     m_context->OMSetRenderTargets(1, &m_rtv, m_dsv);
+    return true;
+}
+
+struct FSQVertex { float x, y, z; float u, v; };
+
+bool Direct3D::CreateFullScreenQuad()
+{
+    // ã‚¯ãƒªãƒƒãƒ—ç©ºé–“ [-1,+1] ã®å…¨é¢ã€å·¦ä¸Š(0,0)ãƒ»å³ä¸‹(1,1)ã®UV
+    FSQVertex verts[4] = {
+        { -1.f, -1.f, 0.f, 0.f, 1.f }, // å·¦ä¸‹
+        { -1.f,  1.f, 0.f, 0.f, 0.f }, // å·¦ä¸Š
+        {  1.f, -1.f, 0.f, 1.f, 1.f }, // å³ä¸‹
+        {  1.f,  1.f, 0.f, 1.f, 0.f }, // å³ä¸Š
+    };
+    uint16_t idx[6] = { 0,1,2, 2,1,3 };
+
+    // VB
+    D3D11_BUFFER_DESC vbd = {};
+    vbd.Usage = D3D11_USAGE_DEFAULT;
+    vbd.ByteWidth = sizeof(verts);
+    vbd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    D3D11_SUBRESOURCE_DATA vinit{ verts, 0, 0 };
+    if (FAILED(m_device->CreateBuffer(&vbd, &vinit, &m_vbFSQ))) return false;
+
+    // IB
+    D3D11_BUFFER_DESC ibd = {};
+    ibd.Usage = D3D11_USAGE_DEFAULT;
+    ibd.ByteWidth = sizeof(idx);
+    ibd.BindFlags = D3D11_BIND_INDEX_BUFFER;
+    D3D11_SUBRESOURCE_DATA iinit{ idx, 0, 0 };
+    if (FAILED(m_device->CreateBuffer(&ibd, &iinit, &m_ibFSQ))) return false;
+
     return true;
 }
 
 bool Direct3D::InitEngineObjects()
 {
-    // ƒVƒF[ƒ_iBasicShader.hlsl ‚Ì VSTex/PSTexj
-    if (!m_texShader.Initialize(m_device, L"Shader\\BasicShader.hlsl")) return false; 
 
-    // s—ñ’è”ƒoƒbƒtƒ@ib0j
-    if (!m_cb.Initialize(m_device)) return false; 
+    // ã‚·ã‚§ãƒ¼ãƒ€ï¼ˆBasicShader.hlsl ã® VSTex/PSTex ã‚’ ShaderProgram ã§ï¼‰
+    if (!m_shaderBasic.Initialize(m_device, L"Shader\\BasicShader.hlsl",
+        ShaderProgram::ShaderType::BasicTextured)) return false;
 
-    // ƒeƒNƒXƒ`ƒƒŒQ‚Ì“Ç‚İ‚İ
+    // b0ï¼ˆWVP + Worldï¼‰
+    if (!m_cb.Initialize(m_device)) return false;
+
+    // ãƒ†ã‚¯ã‚¹ãƒãƒ£ç¾¤ã®èª­ã¿è¾¼ã¿
     {
         m_textures.Release();
-
-        if (!m_textures.Initialize(m_device, L"Assets\\Dirt.png")) return false;
-        //Image = 0;
-
+        if (!m_textures.Initialize(m_device, L"Assets\\Dirt.png"))    return false;
         if (!m_textures.AddFromFile(m_device, L"Assets\\Stone_2.png")) return false;
-        //Image = 2;
-
-        // ’Ç‰ÁƒTƒ“ƒvƒ‹‰æ‘œi”šƒL[‚ÅØ‘Öj
         if (!m_textures.AddFromFile(m_device, L"Assets\\Stone_1.png")) return false; // idx=2
-        if (!m_textures.AddFromFile(m_device, L"Assets\\Water.png"))   return false; // idx=3
-        if (!m_textures.AddFromFile(m_device, L"Assets\\Grass.png"))   return false; // idx=4
-        //m_textures.SetActive(Image);
-    } 
+        if (!m_textures.AddFromFile(m_device, L"Assets\\Water.png"))    return false; // idx=3
+        if (!m_textures.AddFromFile(m_device, L"Assets\\Grass.png"))    return false; // idx=4
 
-    // “ü—Í‰Šú‰»
-    if (!m_input.Initialize(m_hWnd)) return false; 
+        // ãƒ•ãƒ«ã‚¹ã‚¯ãƒªãƒ¼ãƒ³ç”¨
+        if (!m_shaderFSQ.Initialize(m_device, L"Shader\\FullscreenBG.hlsl",
+            ShaderProgram::ShaderType::Fullscreen)) return false;
 
-    // ƒJƒƒ‰‰Šú‰»iƒEƒBƒ“ƒhƒE‚ÌƒAƒXƒyƒNƒg”äj
+        // æ—¢å­˜ã®ãƒ†ã‚¯ã‚¹ãƒãƒ£ç¾¤èª­è¾¼ã®ç¶šãã«ã€Select èƒŒæ™¯ã‚’è¿½åŠ 
+        if (!m_textures.AddFromFile(m_device, L"Assets\\Default_b.png")) return false;
+        m_texSelectBG = m_textures.Count() - 1;
+
+    }
+
+    // Camera
     if (!m_camera.Initialize(Aspect())) return false;
 
-    // ƒV[ƒ“ŠÇ—‰Šú‰»i”wŒiF/‰ñ“]‘¬“x‚È‚Çj
-    if (!m_game.Initialize()) return false;
-    m_hud.Initialize(m_hWnd);
-
-    // Quad ƒ‚ƒfƒ‹iModel Œo—Rj
-    if (!m_modelQuad.Initialize(m_device, &m_texShader, &m_cb)) return false; 
-    if (!m_modelQuad.CreateQuad(m_device))                      return false;
-    m_modelQuad.SetTexture(&m_textures, Image = 0);
-    //m_modelQuad.SetPosition({ 0.0f, 0.0f, 0.5f });
-    //m_modelQuad.SetScale({ 1.2f, 1.2f, 1.2f });
-
-    // FBX ƒ‚ƒfƒ‹iModel Œo—R)
-    if (!m_modelFBX.Initialize(m_device, &m_texShader, &m_cb)) return false; 
-    if (!m_modelFBX.LoadFBX(m_device, L"Assets\\model.fbx"))   return false;
-    m_modelFBX.SetTexture(&m_textures, Image = 1);
-    //m_modelFBX.SetPosition({ 0.0f, 0.0f, 0.5f });
-
-    // GameObject ‚ğ¶¬‚µ‚Ä Model ‚ğ•R•t‚¯
-    {
-        GameObject fbxQuad;
-        fbxQuad.Initialize(&m_modelQuad);
-        fbxQuad.SetName(L"Quad");
-        fbxQuad.SetEnabled(true);
-        fbxQuad.SetPosition({ 0.0f, 0.5f, -0.5f });
-        m_objects.emplace_back(std::move(fbxQuad));
-
-        GameObject fbxObj;
-        fbxObj.Initialize(&m_modelFBX);
-        fbxObj.SetName(L"FBX");
-        fbxObj.SetEnabled(true);
-        fbxObj.SetPosition({ 0.0f, -1.5f, 0.5f });
-        m_objects.emplace_back(std::move(fbxObj));
-
-    } 
-
-    // •¨—‚Ì‰Šú‰»iŠÈˆÕjFFBX ‚Ì AABB ‚È‚Ç‚ğ“o˜^‘z’è
+    // ç‰©ç†ã®åˆæœŸåŒ–
     m_physics.Initialize();
-    // —áF’†S(0,0,0.5)AƒTƒCƒY(1,1,1) ‚Ì AABB ‚ğ’Ç‰Á
-    m_physics.AddStaticAABB({ -0.5f, -0.5f, 0.0f }, { 0.5f, 0.5f, 1.0f }); 
 
+    // â˜… AssetSpawnerï¼ˆç™»éŒ²ï¼‰
+    m_spawner = std::make_unique<AssetSpawner>(m_device, &m_shaderBasic, &m_cb, &m_textures, &m_objects);
+    m_spawner->Register(L"Player", AssetSpawner::FbxAssetDesc{ L"Assets\\player_model.fbx", /*texIndex*/3 });
+    m_spawner->Register(L"Ground", AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/1 });
+    m_spawner->Register(L"Crate", AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",         /*texIndex*/2 });
 
-    // FBX‘Y“o˜^ / ƒtƒ@ƒNƒgƒŠ / ƒXƒ|[ƒi / ƒvƒŒƒCƒ„[
-    m_fbxReg.Register(L"Player", FbxAssetDesc{ L"Assets\\player_model.fbx", /*texIndex*/3 });
-    m_mdlFactory = std::make_unique<ModelFactory>(m_device, &m_texShader, &m_cb, &m_textures);
-    m_spawner = std::make_unique<Spawner>(&m_fbxReg, m_mdlFactory.get(), &m_objects);
-
-    // ƒvƒŒƒCƒ„[‚ğƒXƒ|[ƒ“‚µ‚Ä•R•t‚¯
-    if (auto* pObj = m_spawner->SpawnFBX(L"Player", { 0.0f, 0.0f, 0.5f }, { 1.0f,1.0f,1.0f }, /*layer*/0, L"Player"))
+    // â˜… åœ°é¢ç”¨ãƒ–ãƒ­ãƒƒã‚¯ï¼ˆè¦‹ãŸç›®=å½“ãŸã‚Šï¼‰ï¼šä¾‹ã¨ã—ã¦åŸç‚¹ä»˜è¿‘ã« 1m ç«‹æ–¹ä½“ã‚’é…ç½®
+    //    ä»¥å‰ã® AddStaticAABB({-0.5,-0.5,0.0},{0.5,0.5,1.0}) ã¯å‰Šé™¤ï¼
+    //    ä»£ã‚ã‚Šã«ãƒ¡ãƒƒã‚·ãƒ¥ã‹ã‚‰ãƒ¯ãƒ¼ãƒ«ãƒ‰ AABB ã‚’è‡ªå‹•ç™»éŒ²ã—ã¾ã™ã€‚
+    if (m_spawner)
     {
+       
+        // ä¾‹ï¼šåœ°é¢ãƒ–ãƒ­ãƒƒã‚¯
+        m_spawner->SpawnObstacleFromModelBounds(
+            L"Ground",           
+            /*pos*/ { 0.0f, 0.0f, 0.5f },
+            &m_physics,
+            /*scale*/{ 1,1,1 },
+            /*rot*/{ 0,0,0 },
+            /*layer*/1,
+            /*tag*/  L"Ground"
+        );
+
+        // ä¾‹ï¼šç™½ã„ã‚¯ãƒ¬ãƒ¼ãƒˆï¼ˆéšœå®³ç‰©ï¼‰â€” è¦‹ãŸç›®é€šã‚Šã®å½“ãŸã‚Š
+        m_spawner->SpawnObstacleFromModelBounds(
+            L"Crate",
+            /*pos*/{ 1.0f, 0.0f, 0.5f },
+            &m_physics,
+            /*scale*/{ 1,1,1 },
+            /*rot*/{ 0,0,0 },
+            /*layer*/0,
+            /*tag*/  L"Crate"
+        );
+    }
+
+    // â˜… ãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼ã®ã‚¹ãƒãƒ¼ãƒ³ï¼ˆå¾“æ¥ã©ãŠã‚Šï¼‰
+    const PlayerSpawnConfig& cfg = m_game.PlayerSpawn();
+    if (auto* pObj = m_spawner->SpawnFBX(L"Player", cfg.position, cfg.scale, /*layer*/0, L"Player"))
+    {
+        if (Model* mdl = pObj->GetModel())
+            mdl->SetRotationEuler({ 0.0f, cfg.yawDeg, 0.0f });
         m_player.Attach(pObj);
-        m_player.SetCapsule(0.35f, 0.90f);
+        // è¦‹ãŸç›®ã«ã‚ˆã‚Šã€å¾®èª¿æ•´ã—ãŸã‘ã‚Œã°ã“ã“ã‚’å¤‰æ›´
+        m_player.SetCapsule(0.25f, 1.75f/*0.45f*/);
         m_player.SetMoveSpeed(4.0f);
         m_player.SetJumpSpeed(6.0f);
     }
@@ -356,9 +419,9 @@ bool Direct3D::InitEngineObjects()
 bool Direct3D::Resize(UINT width, UINT height)
 {
     if (!m_device || !m_context || !m_swapChain) return false;
-    if (width == 0 || height == 0) return true; // Å¬‰»‘Î‰
+    if (width == 0 || height == 0) return true; // æœ€å°åŒ–å¯¾å¿œ
 
-    // Šù‘¶ RTV/DSV ‚ğ‰ğ•ú
+    // æ—¢å­˜ RTV/DSV ã‚’è§£æ”¾
     if (m_rtv) { m_rtv->Release();      m_rtv = nullptr; }
     if (m_dsv) { m_dsv->Release();      m_dsv = nullptr; }
     if (m_depthTex) { m_depthTex->Release(); m_depthTex = nullptr; }
@@ -369,11 +432,12 @@ bool Direct3D::Resize(UINT width, UINT height)
     HRESULT hr = m_swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
     if (FAILED(hr)) return false;
 
-    if (!CreateRenderTarget())  return false;
-    if (!CreateDepthStencil())  return false;
+    if (!CreateRenderTarget()) return false;
+    if (!CreateDepthStencil()) return false;
     SetViewport();
 
-    // ƒAƒXƒyƒNƒg‚Ì‚İXV
-    m_camera.Initialize(Aspect()); // Ä‰Šú‰»‚Å aspect ‚Ì‚İ•ÏX
+    // ã‚¢ã‚¹ãƒšã‚¯ãƒˆã®ã¿æ›´æ–°
+    m_camera.Initialize(Aspect()); // é€è¦–æŠ•å½±ã® aspect ã‚’æ›´æ–°
+
     return true;
 }

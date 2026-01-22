@@ -48,12 +48,6 @@
     <ClInclude Include="MyGameProject-A.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
-    <ClInclude Include="Source\DirectX\Quad.h">
-      <Filter>Source\DirectX\Engine%28H%29</Filter>
-    </ClInclude>
-    <ClInclude Include="Source\DirectX\TexShader.h">
-      <Filter>Source\DirectX\Engine%28H%29</Filter>
-    </ClInclude>
     <ClInclude Include="Source\DirectX\Texture.h">
       <Filter>Source\DirectX\Engine%28H%29</Filter>
     </ClInclude>
@@ -81,9 +75,6 @@
     <ClInclude Include="Source\DirectX\Material.h">
       <Filter>Source\DirectX\Engine%28H%29</Filter>
     </ClInclude>
-    <ClInclude Include="Source\DirectX\CameraController.h">
-      <Filter>Source\DirectX\Engine%28H%29</Filter>
-    </ClInclude>
     <ClInclude Include="Source\DirectX\FrameTimer.h">
       <Filter>Source\DirectX\Engine%28H%29</Filter>
     </ClInclude>
@@ -94,15 +85,6 @@
       <Filter>Source\DirectX\Engine%28H%29</Filter>
     </ClInclude>
     <ClInclude Include="Source\DirectX\PhysicsWorld.h">
-      <Filter>Source\DirectX\Engine%28H%29</Filter>
-    </ClInclude>
-    <ClInclude Include="Source\DirectX\BonesCB.h">
-      <Filter>Source\DirectX\Engine%28H%29</Filter>
-    </ClInclude>
-    <ClInclude Include="Source\DirectX\SkinShader.h">
-      <Filter>Source\DirectX\Engine%28H%29</Filter>
-    </ClInclude>
-    <ClInclude Include="Source\DirectX\SkinnedModel.h">
       <Filter>Source\DirectX\Engine%28H%29</Filter>
     </ClInclude>
     <ClInclude Include="Source\DirectX\Animator.h">
@@ -141,29 +123,20 @@
     <ClInclude Include="Source\Game\GameSceneManager.h">
       <Filter>Source\Game</Filter>
     </ClInclude>
-    <ClInclude Include="Source\Game\FbxAssetRegistry.h">
-      <Filter>Source\Game\Scenes%28H%29</Filter>
-    </ClInclude>
-    <ClInclude Include="Source\Game\ModelFactory.h">
-      <Filter>Source\Game\Scenes%28H%29</Filter>
-    </ClInclude>
-    <ClInclude Include="Source\Game\Spawner.h">
-      <Filter>Source\Game\Scenes%28H%29</Filter>
-    </ClInclude>
     <ClInclude Include="Source\Game\Gravity.h">
       <Filter>Source\Game\Scenes%28H%29</Filter>
     </ClInclude>
     <ClInclude Include="Source\Game\Player.h">
       <Filter>Source\Game\Scenes%28H%29</Filter>
     </ClInclude>
+    <ClInclude Include="Source\DirectX\ShaderProgram.h">
+      <Filter>Source\DirectX\Engine%28H%29</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\Game\AssetSpawner.h">
+      <Filter>Source\Game\Scenes%28H%29</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="Source\DirectX\Quad.cpp">
-      <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
-    </ClCompile>
-    <ClCompile Include="Source\DirectX\TexShader.cpp">
-      <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
-    </ClCompile>
     <ClCompile Include="Source\DirectX\Texture.cpp">
       <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
     </ClCompile>
@@ -203,15 +176,6 @@
     <ClCompile Include="Source\DirectX\PhysicsWorld.cpp">
       <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
     </ClCompile>
-    <ClCompile Include="Source\DirectX\BonesCB.cpp">
-      <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
-    </ClCompile>
-    <ClCompile Include="Source\DirectX\SkinShader.cpp">
-      <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
-    </ClCompile>
-    <ClCompile Include="Source\DirectX\SkinnedModel.cpp">
-      <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
-    </ClCompile>
     <ClCompile Include="Source\Game\Select_Scene.cpp">
       <Filter>Source\Game\Scenes%28Cpp%29</Filter>
     </ClCompile>
@@ -227,19 +191,16 @@
     <ClCompile Include="Source\Game\GameOver_Scene.cpp">
       <Filter>Source\Game\Scenes%28Cpp%29</Filter>
     </ClCompile>
-    <ClCompile Include="Source\Game\ModelFactory.cpp">
-      <Filter>Source\Game\Scenes%28Cpp%29</Filter>
-    </ClCompile>
-    <ClCompile Include="Source\Game\Spawner.cpp">
-      <Filter>Source\Game\Scenes%28Cpp%29</Filter>
-    </ClCompile>
     <ClCompile Include="Source\Game\Player.cpp">
       <Filter>Source\Game\Scenes%28Cpp%29</Filter>
     </ClCompile>
     <ClCompile Include="Source\Game\GameSceneManager.cpp">
       <Filter>Source\Game\Scenes%28Cpp%29</Filter>
     </ClCompile>
-    <ClCompile Include="Source\Game\FbxAssetRegistry.cpp">
+    <ClCompile Include="Source\DirectX\ShaderProgram.cpp">
+      <Filter>Source\DirectX\Engine%28Cpp%29</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\Game\AssetSpawner.cpp">
       <Filter>Source\Game\Scenes%28Cpp%29</Filter>
     </ClCompile>
   </ItemGroup>
@@ -259,6 +220,7 @@
   <ItemGroup>
     <None Include="packages.config" />
     <None Include="Shader\BasicShader.hlsl" />
-    <None Include="Shader\SkinningShader.hlsli" />
+    <None Include="Shader\SkinningShader.hlsl" />
+    <None Include="Shader\FullscreenBG.hlsl" />
   </ItemGroup>
 </Project>

@@ -21,7 +21,7 @@ GameSceneState Play_Scene::GetState() const
     st.rotateEnable[1] = true; // Y
     st.rotateEnable[2] = true; // Z
     st.rotateSpeed3[0] = 0.0f;
-    st.rotateSpeed3[1] = 1.5f;
+    st.rotateSpeed3[1] = 0.0f;
     st.rotateSpeed3[2] = 0.0f;
 
     // 拡大（XYZ）
@@ -30,7 +30,7 @@ GameSceneState Play_Scene::GetState() const
     st.scaleEnable[2] = true; // Z
     st.scaleRate3[0] = 0.0f;
     st.scaleRate3[1] = 0.0f;
-    st.scaleRate3[2] = 1.0f;
+    st.scaleRate3[2] = 0.0f;
 
     // 移動（XYZ）
     st.moveEnable[0] = true; // X

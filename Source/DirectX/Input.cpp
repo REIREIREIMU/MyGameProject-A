@@ -29,7 +29,7 @@ void Input::ClearAll()
     m_mouseBtnReleased.fill(0);
 
     // マウス（座標・デルタ）
-    m_mousePos = { 0,0 }; 
+    m_mousePos = { 0,0 };
     m_mousePrev = { 0,0 };
     m_mouseDelta = { 0,0 };
 
@@ -69,14 +69,14 @@ void Input::Update()
     m_mouseBtnPrev = m_mouseBtnCurr;
 }
 
-bool Input::IsKey(int vk) const     { return m_curr[vk] != 0; }
-bool Input::IsKeyUp(int vk) const   { return m_pressed[vk] != 0; }
+bool Input::IsKey(int vk) const { return m_curr[vk] != 0; }
+bool Input::IsKeyUp(int vk) const { return m_pressed[vk] != 0; }
 bool Input::IsKeyDown(int vk) const { return m_released[vk] != 0; }
-bool Input::QuitRequested() const   { return IsKeyUp(VK_ESCAPE); }
+bool Input::QuitRequested() const { return IsKeyUp(VK_ESCAPE); }
 
 bool Input::RotateLeft()  const { return IsKey(VK_LEFT) || IsKey('A'); }
-bool Input::RotateRight() const { return IsKey(VK_RIGHT)|| IsKey('D'); }
-bool Input::ScaleUp()     const { return IsKey(VK_UP)   || IsKey('W'); }
+bool Input::RotateRight() const { return IsKey(VK_RIGHT) || IsKey('D'); }
+bool Input::ScaleUp()     const { return IsKey(VK_UP) || IsKey('W'); }
 bool Input::ScaleDown()   const { return IsKey(VK_DOWN) || IsKey('S'); }
 
 
@@ -91,8 +91,8 @@ void Input::OnMouseMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_LBUTTONUP:   m_mouseBtnCurr[(int)MouseButton::Left] = 0;  break;
     case WM_RBUTTONDOWN: m_mouseBtnCurr[(int)MouseButton::Right] = 1; break;
     case WM_RBUTTONUP:   m_mouseBtnCurr[(int)MouseButton::Right] = 0; break;
-    case WM_MBUTTONDOWN: m_mouseBtnCurr[(int)MouseButton::Middle] = 1;break;
-    case WM_MBUTTONUP:   m_mouseBtnCurr[(int)MouseButton::Middle] = 0;break;
+    case WM_MBUTTONDOWN: m_mouseBtnCurr[(int)MouseButton::Middle] = 1; break;
+    case WM_MBUTTONUP:   m_mouseBtnCurr[(int)MouseButton::Middle] = 0; break;
 
     case WM_MOUSEMOVE:
     {

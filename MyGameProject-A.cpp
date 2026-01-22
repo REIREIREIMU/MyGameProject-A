@@ -1,27 +1,29 @@
-﻿// MyGameProject-A.cpp : アプリケーションのエントリ ポイントを定義します.
+﻿// MyGameProject-A.cpp : アプリケーションのエントリポイントを定義します.
+//
+// 変更点（既報）:
+// - g_pD3D の二重宣言を解消（extern を削除し、定義のみ残す）
 //
 #include <windows.h>
-#include "Source/DirectX/Direct3D.h" // 描画関連はDirect3Dクラスへ委譲
+#include "Source/DirectX/Direct3D.h"
 
-Direct3D* g_pD3D = nullptr; // グローバルポインタ（WndProcから呼ぶため）
-
-extern Direct3D* g_pD3D;
+// グローバルポインタ（WndProc から参照するため）
+// ※ 以前はここに "extern Direct3D* g_pD3D;" があり二重定義になっていたため削除。
+Direct3D* g_pD3D = nullptr;
 
 //==================================================
 // ウィンドウプロシージャ（メッセージ処理関数）
-// ・最小限（WM_DESTROYでPostQuitMessage）
+// ・WM_SIZE: スワップチェーンのリサイズ
+// ・マウス系: Input へ転送
+// ・WM_DESTROY: PostQuitMessage
 //==================================================
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
     switch (message)
     {
     case WM_SIZE:
-        if (g_pD3D) {
-            if (g_pD3D) g_pD3D->Resize(LOWORD(lParam), HIWORD(lParam));
-        }
+        if (g_pD3D) { g_pD3D->Resize(LOWORD(lParam), HIWORD(lParam)); }
         break;
-
-    // マウスメッセージを Input へ転送
+        // マウスメッセージを Input へ転送
     case WM_MOUSEMOVE:
     case WM_LBUTTONDOWN:
     case WM_LBUTTONUP:
@@ -32,7 +34,6 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
     case WM_MOUSEWHEEL:
         if (g_pD3D) g_pD3D->OnMouseMessage(message, wParam, lParam);
         break;
-
     case WM_DESTROY:
         PostQuitMessage(0); // アプリ終了要求
         break;
@@ -45,28 +46,27 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 //==================================================
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow)
 {
-    // 1. ウィンドウクラス設定
+    // 1) ウィンドウクラス登録
     WNDCLASSEX wc = { sizeof(WNDCLASSEX), CS_CLASSDC, WndProc,
         0L, 0L, hInstance, nullptr, nullptr, nullptr, nullptr,
         L"DX11SampleWindow", nullptr
     };
     RegisterClassEx(&wc);
 
-    // 2. ウィンドウ作成
+    // 2) ウィンドウ作成
     HWND hWnd = CreateWindow(wc.lpszClassName, L"My Game Title",
         WS_OVERLAPPEDWINDOW, 100, 100, 1080, 720,
         nullptr, nullptr, wc.hInstance, nullptr);
 
-    // 3. Direct3D 初期化
+    // 3) Direct3D 初期化
     Direct3D d3d;
-    g_pD3D = &d3d; // WndProcから参照
-
+    g_pD3D = &d3d; // WndProc から参照
     if (!d3d.Initialize(hWnd, 1080, 720)) return 0;
 
     ShowWindow(hWnd, nCmdShow);
     UpdateWindow(hWnd);
 
-    // 4. メッセージループ
+    // 4) メッセージループ
     MSG msg = {};
     while (msg.message != WM_QUIT)
     {
@@ -77,12 +77,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int nCmdShow)
         }
         else
         {
-            // 5. 毎フレーム描画（シーンごとの制御）
+            // 5) 1フレーム描画
             d3d.RenderFrame();
         }
     }
 
-    // 6. 後始末
+    // 6) 後始末
     d3d.Clear();
     UnregisterClass(wc.lpszClassName, wc.hInstance);
     return (int)msg.wParam;

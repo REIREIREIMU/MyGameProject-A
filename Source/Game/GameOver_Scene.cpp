@@ -29,7 +29,7 @@ GameSceneState GameOver_Scene::GetState() const
     st.scaleEnable[2] = true; // Z
     st.scaleRate3[0] = 0.0f;
     st.scaleRate3[1] = 0.0f;
-    st.scaleRate3[2] = -1.0f;
+    st.scaleRate3[2] = 0.0f;
 
     // ˆÚ“®iXYZj
     st.moveEnable[0] = true; // X

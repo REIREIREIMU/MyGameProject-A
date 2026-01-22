@@ -21,7 +21,7 @@ GameSceneState Select_Scene::GetState() const
     st.rotateEnable[1] = true; // Y
     st.rotateEnable[2] = true; // Z
     st.rotateSpeed3[0] = 0.0f;
-    st.rotateSpeed3[1] = 1.5f;
+    st.rotateSpeed3[1] = 0.0f;
     st.rotateSpeed3[2] = 0.0f;
 
     // Šg‘åiXYZj

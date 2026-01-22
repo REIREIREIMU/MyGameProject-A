@@ -147,9 +147,7 @@
     <ClInclude Include="MyGameProject-A.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="Source\DirectX\Animator.h" />
-    <ClInclude Include="Source\DirectX\BonesCB.h" />
     <ClInclude Include="Source\DirectX\Camera.h" />
-    <ClInclude Include="Source\DirectX\CameraController.h" />
     <ClInclude Include="Source\DirectX\Direct3D.h" />
     <ClInclude Include="Source\DirectX\FBX.h" />
     <ClInclude Include="Source\DirectX\FrameTimer.h" />
@@ -158,15 +156,12 @@
     <ClInclude Include="Source\DirectX\Material.h" />
     <ClInclude Include="Source\DirectX\Model.h" />
     <ClInclude Include="Source\DirectX\PhysicsWorld.h" />
-    <ClInclude Include="Source\DirectX\Quad.h" />
     <ClInclude Include="Source\DirectX\RenderStateMG.h" />
+    <ClInclude Include="Source\DirectX\ShaderProgram.h" />
     <ClInclude Include="Source\DirectX\SimpleHUD.h" />
-    <ClInclude Include="Source\DirectX\SkinnedModel.h" />
-    <ClInclude Include="Source\DirectX\SkinShader.h" />
-    <ClInclude Include="Source\DirectX\TexShader.h" />
     <ClInclude Include="Source\DirectX\Texture.h" />
     <ClInclude Include="Source\DirectX\TransformCB.h" />
-    <ClInclude Include="Source\Game\FbxAssetRegistry.h" />
+    <ClInclude Include="Source\Game\AssetSpawner.h" />
     <ClInclude Include="Source\Game\GameApp.h" />
     <ClInclude Include="Source\Game\GameDirector.h" />
     <ClInclude Include="Source\Game\GameOver_Scene.h" />
@@ -175,18 +170,15 @@
     <ClInclude Include="Source\Game\GameSceneManager.h" />
     <ClInclude Include="Source\Game\GameSceneState.h" />
     <ClInclude Include="Source\Game\Gravity.h" />
-    <ClInclude Include="Source\Game\ModelFactory.h" />
     <ClInclude Include="Source\Game\Player.h" />
     <ClInclude Include="Source\Game\Play_Scene.h" />
     <ClInclude Include="Source\Game\Clear_Scene.h" />
     <ClInclude Include="Source\Game\Select_Scene.h" />
-    <ClInclude Include="Source\Game\Spawner.h" />
     <ClInclude Include="Source\Game\Title_Scene.h" />
     <ClInclude Include="targetver.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="MyGameProject-A.cpp" />
-    <ClCompile Include="Source\DirectX\BonesCB.cpp" />
     <ClCompile Include="Source\DirectX\Camera.cpp" />
     <ClCompile Include="Source\DirectX\Direct3D.cpp" />
     <ClCompile Include="Source\DirectX\FBX.cpp" />
@@ -195,23 +187,18 @@
     <ClCompile Include="Source\DirectX\Input.cpp" />
     <ClCompile Include="Source\DirectX\Model.cpp" />
     <ClCompile Include="Source\DirectX\PhysicsWorld.cpp" />
-    <ClCompile Include="Source\DirectX\Quad.cpp" />
     <ClCompile Include="Source\DirectX\RenderStateMG.cpp" />
+    <ClCompile Include="Source\DirectX\ShaderProgram.cpp" />
     <ClCompile Include="Source\DirectX\SimpleHUD.cpp" />
-    <ClCompile Include="Source\DirectX\SkinnedModel.cpp" />
-    <ClCompile Include="Source\DirectX\SkinShader.cpp" />
-    <ClCompile Include="Source\DirectX\TexShader.cpp" />
     <ClCompile Include="Source\DirectX\Texture.cpp" />
     <ClCompile Include="Source\DirectX\TransformCB.cpp" />
-    <ClCompile Include="Source\Game\FbxAssetRegistry.cpp" />
+    <ClCompile Include="Source\Game\AssetSpawner.cpp" />
     <ClCompile Include="Source\Game\GameOver_Scene.cpp" />
     <ClCompile Include="Source\Game\GameSceneManager.cpp" />
-    <ClCompile Include="Source\Game\ModelFactory.cpp" />
     <ClCompile Include="Source\Game\Player.cpp" />
     <ClCompile Include="Source\Game\Play_Scene.cpp" />
     <ClCompile Include="Source\Game\Clear_Scene.cpp" />
     <ClCompile Include="Source\Game\Select_Scene.cpp" />
-    <ClCompile Include="Source\Game\Spawner.cpp" />
     <ClCompile Include="Source\Game\Title_Scene.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -224,7 +211,12 @@
   <ItemGroup>
     <None Include="packages.config" />
     <None Include="Shader\BasicShader.hlsl" />
-    <None Include="Shader\SkinningShader.hlsli" />
+    <None Include="Shader\SkinningShader.hlsl" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Shader\FullscreenBG.hlsl">
+      <FileType>Document</FileType>
+    </None>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

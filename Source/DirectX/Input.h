@@ -68,9 +68,9 @@ private:
     std::array<uint8_t, 3> m_mouseBtnPressed{};
     std::array<uint8_t, 3> m_mouseBtnReleased{};
 
-    POINT m_mousePos    { 0, 0 };
-    POINT m_mousePrev   { 0, 0 };
-    POINT m_mouseDelta  { 0, 0 };
+    POINT m_mousePos{ 0, 0 };
+    POINT m_mousePrev{ 0, 0 };
+    POINT m_mouseDelta{ 0, 0 };
 
     int   m_wheelDelta{ 0 };  // 今フレーム合計（複数回の WM_MOUSEWHEEL を加算）
 };

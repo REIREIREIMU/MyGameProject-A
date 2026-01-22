@@ -4,9 +4,10 @@
 
 //==================================================
 // PhysicsWorld
-// 役割：最小限の衝突判定（静的AABB群／レイキャスト／カプセル接地）
-// ・TPSカメラの手前寄せ：RaycastAABB で hitFraction を返す
-// ・プレイヤー接地判定：Capsule vs AABB（簡易）
+// 役割：最小限の静的 AABB 群に対する衝突ヘルパ。
+// 既存APIに加えて：
+//  - StaticAABBs() : AABB 配列の const 参照（プレイヤー側の簡易解決で使用）
+//  - ResolveCapsuleCeiling(...) : 天井側の押し下げ量を返す
 //==================================================
 struct AABB {
     DirectX::XMFLOAT3 min;
@@ -14,8 +15,8 @@ struct AABB {
 };
 
 struct RayHit {
-    bool hit = false;
-    float fraction = 1.0f; // 0=始点、1=終点（線分上の最近衝突点）
+    bool  hit = false;
+    float fraction = 1.0f; // 0=始点、1=終点
 };
 
 class PhysicsWorld {
@@ -23,16 +24,21 @@ public:
     void Initialize() { m_staticAABBs.clear(); }
     void AddStaticAABB(const DirectX::XMFLOAT3& min, const DirectX::XMFLOAT3& max);
 
-    // 線分 Raycast（始点→終点）で最短衝突割合を返す
+    // 既存：線分 Raycast（最短 t を返す）
     RayHit RaycastAABB(DirectX::FXMVECTOR start, DirectX::FXMVECTOR end) const;
 
-    // 球スイープ（水平移動向け）。AABBを半径分だけ膨張して線分交差を流用
+    // 既存：球スイープ（水平移動向けの簡易版）
     RayHit SweepSphereAABB(DirectX::FXMVECTOR start, DirectX::FXMVECTOR end, float radius) const;
 
-    // カプセル接地（最小）：キャラ位置yを押し上げる簡易処理
+    // 既存：接地（カプセル下端の押し上げ量）
     float ResolveCapsuleGround(const DirectX::XMFLOAT3& pos, float radius, float halfHeight) const;
+
+    // ★追加：天井（カプセル上端の押し下げ量）
+    float ResolveCapsuleCeiling(const DirectX::XMFLOAT3& pos, float radius, float halfHeight) const;
+
+    // ★追加：AABB 配列の const 参照（円 vs AABB の押し出しに使用）
+    const std::vector<AABB>& StaticAABBs() const { return m_staticAABBs; }
 
 private:
     std::vector<AABB> m_staticAABBs;
-
 };

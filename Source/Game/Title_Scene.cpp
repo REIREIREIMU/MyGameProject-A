@@ -32,7 +32,7 @@ GameSceneState Title_Scene::GetState() const
     st.scaleEnable[0] = true; // X
     st.scaleEnable[1] = true; // Y
     st.scaleEnable[2] = true; // Z
-    st.scaleRate3[0] = 0.0f; 
+    st.scaleRate3[0] = 0.0f;
     st.scaleRate3[1] = 0.0f;
     st.scaleRate3[2] = 0.0f;
 
@@ -46,4 +46,3 @@ GameSceneState Title_Scene::GetState() const
 
     return st;
 }
-
