@@ -1,0 +1,1056 @@
+//Source/Game/AssetSpawner.cpp
+#include "Source/Game/AssetSpawner.h"
+using namespace DirectX;
+
+GameObject* AssetSpawner::SpawnFBX(const std::wstring& key,
+    const XMFLOAT3& pos,
+    const XMFLOAT3& scale,
+    int layer,
+    const std::wstring& tag)
+{
+    if (!m_dev || !m_shader || !m_tcb || !m_objects) return nullptr;
+    if (!Has(key)) return nullptr;
+
+    const auto& desc = m_assets.at(key);
+
+    auto mdl = std::make_unique<Model>();
+    if (!mdl->Initialize(m_dev, m_shader, m_tcb)) return nullptr;
+    if (!mdl->LoadFBX(m_dev, desc.fbxPath.c_str())) return nullptr;
+    if (m_texMgr && desc.textureIndex >= 0) mdl->SetTexture(m_texMgr, desc.textureIndex);
+
+    mdl->SetPosition(pos);
+    mdl->SetScale(scale);
+
+    m_modelsPool.emplace_back(std::move(mdl));
+    Model* raw = m_modelsPool.back().get();
+
+    GameObject obj;
+    obj.Initialize(raw);
+    obj.SetName(key);
+    obj.SetEnabled(true);
+    obj.SetLayer(layer);
+    obj.SetTag(tag);
+    obj.SetPosition(pos);
+    obj.SetScale(scale);
+
+    m_objects->emplace_back(std::move(obj));
+    return &m_objects->back();
+}
+
+GameObject* AssetSpawner::SpawnObstacleFBXAndRegisterAABB(const std::wstring& key,
+    const XMFLOAT3& pos,
+    const XMFLOAT3& halfExtents,
+    PhysicsWorld* physics,
+    const XMFLOAT3& scale,
+    int layer,
+    const std::wstring& tag)
+{
+    if (!physics) return nullptr;
+    GameObject* spawned = SpawnFBX(key, pos, scale, layer, tag);
+    if (!spawned) return nullptr;
+
+    XMFLOAT3 min = { pos.x - halfExtents.x, pos.y - halfExtents.y, pos.z - halfExtents.z };
+    XMFLOAT3 max = { pos.x + halfExtents.x, pos.y + halfExtents.y, pos.z + halfExtents.z };
+    physics->AddStaticAABB(min, max);
+    return spawned;
+}
+
+GameObject* AssetSpawner::SpawnObstacleFromModelBounds(const std::wstring& key,
+    const XMFLOAT3& pos,
+    PhysicsWorld* physics,
+    const XMFLOAT3& scale,
+    const XMFLOAT3& rotDeg,
+    int layer,
+    const std::wstring& tag)
+{
+    if (!physics) return nullptr;
+    if (!m_dev || !m_shader || !m_tcb || !m_objects) return nullptr;
+    if (!Has(key)) return nullptr;
+
+    const auto& desc = m_assets.at(key);
+
+    // Model を生成 → 変換（位置/回転/スケール）を適用
+    auto mdl = std::make_unique<Model>();
+    if (!mdl->Initialize(m_dev, m_shader, m_tcb)) return nullptr;
+    if (!mdl->LoadFBX(m_dev, desc.fbxPath.c_str())) return nullptr;
+    if (m_texMgr && desc.textureIndex >= 0) mdl->SetTexture(m_texMgr, desc.textureIndex);
+
+    mdl->SetPosition(pos);
+    mdl->SetScale(scale);
+    mdl->SetRotationEuler(rotDeg);
+
+    // ワールド AABB を算出して物理へ登録（見た目と一致）
+    AABB worldBox{};
+    mdl->ComputeWorldAABB(worldBox);
+    physics->AddStaticAABB(worldBox.min, worldBox.max);
+
+    // 所有＆GameObject へ追加
+    m_modelsPool.emplace_back(std::move(mdl));
+    Model* raw = m_modelsPool.back().get();
+
+    GameObject obj;
+    obj.Initialize(raw);
+    obj.SetName(key);
+    obj.SetEnabled(true);
+    obj.SetLayer(layer);
+    obj.SetTag(tag);
+    obj.SetPosition(pos);
+    obj.SetScale(scale);
+
+    m_objects->emplace_back(std::move(obj));
+    return &m_objects->back();
+}
+
+
+
+
+
+//Source/Game/AssetSpawner.h
+#pragma once
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+#include <DirectXMath.h>
+#include "Source/DirectX/Model.h"
+#include "Source/DirectX/PhysicsWorld.h"
+#include "Source/DirectX/GameObject.h"
+
+//==================================================
+// AssetSpawner（集約）
+// 変更点：メッシュのワールド AABB を用いた障害物登録 API を追加。
+//   - SpawnObstacleFromModelBounds(...)
+//==================================================
+class AssetSpawner
+{
+public:
+    struct FbxAssetDesc {
+        std::wstring fbxPath;
+        int textureIndex = -1;
+    };
+
+    AssetSpawner(ID3D11Device* dev,
+        ShaderProgram* shader,
+        TransformCB* tcb,
+        Texture* texMgr,
+        std::vector<GameObject>* objects)
+        : m_dev(dev), m_shader(shader), m_tcb(tcb), m_texMgr(texMgr), m_objects(objects)
+    {
+    }
+
+    void Register(const std::wstring& key, const FbxAssetDesc& desc)
+    {
+        m_assets[key] = desc; m_order.push_back(key);
+    }
+
+    bool Has(const std::wstring& key) const
+    {
+        return (m_assets.find(key) != m_assets.end());
+    }
+
+    GameObject* SpawnFBX(const std::wstring& key,
+        const DirectX::XMFLOAT3& pos,
+        const DirectX::XMFLOAT3& scale = { 1,1,1 },
+        int layer = 0,
+        const std::wstring& tag = L"");
+
+    // 既存：指定 HalfExtents で物理登録（必要なら残す）
+    GameObject* SpawnObstacleFBXAndRegisterAABB(const std::wstring& key,
+        const DirectX::XMFLOAT3& pos,
+        const DirectX::XMFLOAT3& halfExtents,
+        PhysicsWorld* physics,
+        const DirectX::XMFLOAT3& scale = { 1,1,1 },
+        int layer = 0,
+        const std::wstring& tag = L"Obstacle");
+
+    // ★ 新規：メッシュのワールド AABB をそのまま物理登録（見た目と完全一致）
+    GameObject* SpawnObstacleFromModelBounds(const std::wstring& key,
+        const DirectX::XMFLOAT3& pos,
+        PhysicsWorld* physics,
+        const DirectX::XMFLOAT3& scale = { 1,1,1 },
+        const DirectX::XMFLOAT3& rotDeg = { 0,0,0 },
+        int layer = 0,
+        const std::wstring& tag = L"Obstacle");
+
+private:
+    ID3D11Device* m_dev = nullptr;
+    ShaderProgram* m_shader = nullptr;
+    TransformCB* m_tcb = nullptr;
+    Texture* m_texMgr = nullptr;
+    std::vector<GameObject>* m_objects = nullptr;
+
+    std::unordered_map<std::wstring, FbxAssetDesc> m_assets;
+    std::vector<std::wstring> m_order;
+
+    std::vector<std::unique_ptr<Model>> m_modelsPool;
+};
+
+
+
+
+
+//Source/Game/Clear_Scene.cpp
+#include "Source/Game/Clear_Scene.h"
+
+void Clear_Scene::Update(const Input& input, double /*dt*/)
+{
+    (void)input;
+}
+
+GameSceneState Clear_Scene::GetState() const
+{
+    GameSceneState st{};
+
+    // 色( RGB : カラー / A : 透過度)
+    st.clearColor[0] = 0.35f;
+    st.clearColor[1] = 0.25f;
+    st.clearColor[2] = 0.10f;
+    st.clearColor[3] = 1.0f; // 暖色
+
+    // 回転（XYZ）
+    st.rotateEnable[0] = true; // X
+    st.rotateEnable[1] = true; // Y
+    st.rotateEnable[2] = true; // Z
+    st.rotateSpeed3[0] = 0.0f;
+    st.rotateSpeed3[1] = 0.0f;
+    st.rotateSpeed3[2] = 0.0f;
+
+    // 拡大（XYZ）
+    st.scaleEnable[0] = true; // X
+    st.scaleEnable[1] = true; // Y
+    st.scaleEnable[2] = true; // Z
+    st.scaleRate3[0] = 0.0f;
+    st.scaleRate3[1] = 0.0f;
+    st.scaleRate3[2] = 0.0f;
+
+    // 移動（XYZ）
+    st.moveEnable[0] = true; // X
+    st.moveEnable[1] = true; // Y
+    st.moveEnable[2] = true; // Z
+    st.moveSpeed3[0] += 0.0f;
+    st.moveSpeed3[1] += 0.0f;
+    st.moveSpeed3[2] += 0.0f;
+
+    return st;
+}
+
+
+
+
+
+//Source/Game/Clear_Scene.h
+#pragma once
+#include "Source/Game/GameSceneBase.h"
+#include "Source/Game/GameSceneState.h"
+//==================================================
+// Clear_Scene（クリア）
+// 役割：ステージクリア画面。Enter で Titleへ、'B' で Select へ。
+// 表示：暖色系背景、回転なし。
+//==================================================
+class Clear_Scene : public GameSceneBase
+{
+public:
+    const wchar_t* Name() const override { return L"Clear"; }
+    void Update(const Input& input, double /*dt*/) override;
+    GameSceneState GetState() const override;
+};
+
+
+
+
+
+//Source/Game/GameOver_Scene.cpp
+#include "Source/Game/GameOver_Scene.h"
+
+void GameOver_Scene::Update(const Input& input, double /*dt*/)
+{
+    (void)input;
+}
+
+GameSceneState GameOver_Scene::GetState() const
+{
+    GameSceneState st{};
+
+    // 色( RGB : カラー / A : 透過度)
+    st.clearColor[0] = 0.30f;
+    st.clearColor[1] = 0.05f;
+    st.clearColor[2] = 0.05f;
+    st.clearColor[3] = 1.0f; // 赤系
+
+    // 回転（XYZ）
+    st.rotateEnable[0] = true; // X
+    st.rotateEnable[1] = true; // Y
+    st.rotateEnable[2] = true; // Z
+    st.rotateSpeed3[0] = 0.0f;
+    st.rotateSpeed3[1] = 0.0f;
+    st.rotateSpeed3[2] = 0.0f;
+
+    // 拡大（XYZ）
+    st.scaleEnable[0] = true; // X
+    st.scaleEnable[1] = true; // Y
+    st.scaleEnable[2] = true; // Z
+    st.scaleRate3[0] = 0.0f;
+    st.scaleRate3[1] = 0.0f;
+    st.scaleRate3[2] = 0.0f;
+
+    // 移動（XYZ）
+    st.moveEnable[0] = true; // X
+    st.moveEnable[1] = true; // Y
+    st.moveEnable[2] = true; // Z
+    st.moveSpeed3[0] += 0.0f;
+    st.moveSpeed3[1] += 0.0f;
+    st.moveSpeed3[2] += 0.0f;
+
+    return st;
+}
+
+
+
+
+
+//Source/Game/GameOver_Scene.h
+#pragma once
+#include "Source/Game/GameSceneBase.h"
+#include "Source/Game/GameSceneState.h"
+//==================================================
+// GameOver_Scene（ゲームオーバー）
+// 役割：リトライ選択の仮画面。Enter で Title へ。
+// 表示：赤系背景、回転なし。
+//==================================================
+class GameOver_Scene : public GameSceneBase
+{
+public:
+    const wchar_t* Name() const override { return L"GameOver"; }
+    void Update(const Input& input, double /*dt*/) override;
+    GameSceneState GetState() const override;
+};
+
+
+
+
+
+//Source/Game/Gravity.h
+#pragma once
+class Gravity {
+public:
+    explicit Gravity(float g = -9.8f) : m_g(g) {}
+    float Step(float velY, float dt) const { return velY + m_g * dt; }
+    void SetG(float g) { m_g = g; }
+    float G() const { return m_g; }
+private:
+    float m_g;
+};
+
+
+
+
+
+//Source/Game/Play_Scene.cpp
+#include "Source/Game/Play_Scene.h"
+
+void Play_Scene::Update(const Input& input, double dt)
+{
+    (void)input; // デフォルト：ここでは時間のみ更新（デモ用）
+    m_time += dt;
+}
+
+GameSceneState Play_Scene::GetState() const
+{
+    GameSceneState st{};
+
+    // 色( RGB : カラー / A : 透過度)
+    st.clearColor[0] = 0.0f;
+    st.clearColor[1] = 0.35f;
+    st.clearColor[2] = 0.25f;
+    st.clearColor[3] = 1.0f; //緑系
+
+    // 回転（XYZ）
+    st.rotateEnable[0] = true; // X
+    st.rotateEnable[1] = true; // Y
+    st.rotateEnable[2] = true; // Z
+    st.rotateSpeed3[0] = 0.0f;
+    st.rotateSpeed3[1] = 0.0f;
+    st.rotateSpeed3[2] = 0.0f;
+
+    // 拡大（XYZ）
+    st.scaleEnable[0] = true; // X
+    st.scaleEnable[1] = true; // Y
+    st.scaleEnable[2] = true; // Z
+    st.scaleRate3[0] = 0.0f;
+    st.scaleRate3[1] = 0.0f;
+    st.scaleRate3[2] = 0.0f;
+
+    // 移動（XYZ）
+    st.moveEnable[0] = true; // X
+    st.moveEnable[1] = true; // Y
+    st.moveEnable[2] = true; // Z
+    st.moveSpeed3[0] += 0.0f;
+    st.moveSpeed3[1] += 0.0f;
+    st.moveSpeed3[2] += 0.0f;
+
+    return st;
+}
+
+
+
+
+
+//Source/Game/Play_Scene.h
+#pragma once
+#include "Source/Game/GameSceneBase.h"
+#include "Source/Game/GameSceneState.h"
+//==================================================
+// Play_Scene（プレイ）
+// 役割：実際のゲームプレイ。'C' で Clear、'O' で GameOver、'B' で Select。
+// 表示：緑系背景、回転あり（中程度）。
+//==================================================
+class Play_Scene : public GameSceneBase
+{
+public:
+    const wchar_t* Name() const override { return L"Play"; }
+    void Update(const Input& input, double dt) override;
+    GameSceneState GetState() const override;
+private:
+    double m_time{ 0.0 };
+};
+
+
+
+
+
+//Source/Game/Player.cpp
+#include "Source/Game/Player.h"
+#include "Source/DirectX/Input.h"
+#include <DirectXMath.h>
+#include <cmath>
+#undef max
+#undef min
+using namespace DirectX;
+
+XMFLOAT3 Player::Position() const
+{
+    if (!m_obj || !m_obj->GetModel()) return { 0,0,0 };
+    return m_obj->GetModel()->GetPosition();
+}
+
+//----------------------------------------------
+// 足元をブロック上面に固定（埋まり防止の最重要処理）
+//----------------------------------------------
+void Player::ResolveGround(const PhysicsWorld& physics, XMFLOAT3& pos)
+{
+    // カプセルの「足元高さ」 = 中心Y - (胴半長 + 半径)
+    const float footY0 = pos.y - (m_halfHeight + m_radius);
+
+    float bestGroundY = -FLT_MAX;
+    bool grounded = false;
+
+    for (const auto& aabb : physics.StaticAABBs())
+    {
+        // XZ が箱の上にあるか（円の半径ぶんも加味）
+        if (pos.x + m_radius < aabb.min.x) continue;
+        if (pos.x - m_radius > aabb.max.x) continue;
+        if (pos.z + m_radius < aabb.min.z) continue;
+        if (pos.z - m_radius > aabb.max.z) continue;
+
+        // 足元が箱の上面を下回った/接触したら候補
+        if (footY0 <= aabb.max.y)
+        {
+            bestGroundY = std::max(bestGroundY, aabb.max.y);
+            grounded = true;
+        }
+    }
+
+    if (grounded)
+    {
+        // 床の見た目どおりにピッタリ乗せる
+        pos.y = bestGroundY + (m_halfHeight + m_radius);
+        m_velY = 0.0f;
+        m_onGround = true;
+    }
+    else
+    {
+        m_onGround = false;
+    }
+}
+
+//----------------------------------------------
+// XZ の「円 vs AABB」押し出し（自然なスライド）
+//----------------------------------------------
+void Player::ResolveWall(const PhysicsWorld& physics, XMFLOAT3& pos)
+{
+    for (const auto& aabb : physics.StaticAABBs())
+    {
+        // 胴体の Y 範囲と AABB の重なり（完全に離れているなら無視）
+        if (pos.y - m_halfHeight > aabb.max.y) continue;
+        if (pos.y + m_halfHeight < aabb.min.y) continue;
+
+        // AABB 上の最近点（XZ）
+        float cx = std::clamp(pos.x, aabb.min.x, aabb.max.x);
+        float cz = std::clamp(pos.z, aabb.min.z, aabb.max.z);
+
+        float dx = pos.x - cx;
+        float dz = pos.z - cz;
+        float d2 = dx * dx + dz * dz;
+
+        // 円（半径 m_radius）に食い込んでいれば押し出し
+        const float r = m_radius + 1e-4f;
+        if (d2 < r * r)
+        {
+            float d = std::sqrt(std::max(d2, 1e-8f));
+            float push = r - d;
+
+            // 法線（外向き）で押す
+            pos.x += (dx / d) * push;
+            pos.z += (dz / d) * push;
+        }
+    }
+}
+
+void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics, double dt)
+{
+    if (!m_obj || !m_obj->GetModel()) return;
+
+    Model* mdl = m_obj->GetModel();
+    XMFLOAT3 p = mdl->GetPosition();
+    const float dts = static_cast<float>(dt);
+
+    // --- 1) カメラ基準ベクトル（XZ に射影） ---
+    XMMATRIX V = cam.GetView();
+    XMMATRIX inv = XMMatrixInverse(nullptr, V);
+    XMVECTOR camF = XMVector3Normalize(inv.r[2]); // +Z
+    XMVECTOR camR = XMVector3Normalize(inv.r[0]); // +X
+    camF = XMVectorSet(XMVectorGetX(camF), 0.0f, XMVectorGetZ(camF), 0.0f);
+    camR = XMVectorSet(XMVectorGetX(camR), 0.0f, XMVectorGetZ(camR), 0.0f);
+    camF = XMVector3Normalize(camF);
+    camR = XMVector3Normalize(camR);
+
+    // --- 2) 入力 → 水平移動ベクトル（XZ、1フレームぶんの変位） ---
+    XMVECTOR move = XMVectorZero();
+    if (input.IsKey('W')) move = XMVectorAdd(move, camF);
+    if (input.IsKey('S')) move = XMVectorSubtract(move, camF);
+    if (input.IsKey('D')) move = XMVectorAdd(move, camR);
+    if (input.IsKey('A')) move = XMVectorSubtract(move, camR);
+
+    float len = XMVectorGetX(XMVector3Length(move));
+    if (len > 1e-6f) move = XMVectorScale(move, 1.0f / len);
+    move = XMVectorScale(move, m_moveSpeed * dts);
+
+    XMFLOAT3 mv; XMStoreFloat3(&mv, move);
+
+    // --- 3) Y（上下）：重力＋ジャンプ（速度だけ先に更新） ---
+    m_velY = m_gravity.Step(m_velY, dts);
+    if (input.IsKeyUp(VK_SPACE) && m_onGround)
+    {
+        m_velY = m_jumpInitial;
+        m_onGround = false;
+    }
+
+    // --- 4) XZ から先に動かす → 壁で押し出し（スライド） ---
+    p.x += mv.x;
+    ResolveWall(physics, p);
+
+    p.z += mv.z;
+    ResolveWall(physics, p);
+
+    // --- 5) Y を動かす → 接地で床に固定（埋まらせない） ---
+    p.y += m_velY * dts;
+
+    // まず天井
+    {
+        float pushDown = physics.ResolveCapsuleCeiling(p, m_radius, m_halfHeight);
+        if (pushDown > 0.0f)
+        {
+            p.y -= pushDown;
+            if (m_velY > 0.0f) m_velY = 0.0f;
+        }
+    }
+
+    // 次に床（最終的にここで位置を確定）
+    ResolveGround(physics, p);
+
+    // --- 6) 見た目の向き（Yaw）をカメラ forward に揃える ---
+    float yawRad = std::atan2(XMVectorGetX(camF), XMVectorGetZ(camF));
+    float yawDeg = DirectX::XMConvertToDegrees(yawRad);
+
+    // 反映
+    mdl->SetPosition(p);
+    mdl->SetRotationEuler({ 0.0f, yawDeg, 0.0f });
+}
+
+
+
+
+
+//Source/Game/Player.h
+#pragma once
+#include "Source/DirectX/GameObject.h"
+#include "Source/DirectX/PhysicsWorld.h"
+#include "Source/DirectX/Camera.h"
+#include "Source/Game/Gravity.h"
+#include <algorithm>
+
+//==================================================
+// Player
+// 役割：TPS プレイヤーの移動・ジャンプ・接地/壁衝突を安定処理。
+// 変更点：
+//  - 物理サイズを見た目に合わせて適正化（半径/胴体半長）
+//  - Y（上下）と XZ（水平方向）を分離処理
+//  - 接地は「押し戻し」ではなく「床上に即座に固定」
+//  - 壁は 円（XZ）vs AABB の最近点押し出し（自然にスライド）
+//  - 天井は押し下げ＋上向き速度クリア
+//==================================================
+class Player
+{
+public:
+    void Attach(GameObject* obj) { m_obj = obj; }
+    void SetCapsule(float radius, float halfHeight) { m_radius = radius; m_halfHeight = halfHeight; }
+    void SetMoveSpeed(float s) { m_moveSpeed = s; }
+    void SetJumpSpeed(float v) { m_jumpInitial = v; }
+    void Reset() { m_velY = 0.0f; m_onGround = false; }
+
+    // 入力に応じた移動・ジャンプ・物理接地
+    void Update(const Input& input,
+        const Camera& cam,
+        PhysicsWorld& physics,
+        double dt);
+
+    DirectX::XMFLOAT3 Position() const;
+
+private:
+    GameObject* m_obj = nullptr;
+    Gravity     m_gravity;
+
+    // ★見た目に合わせた物理カプセルサイズ（必要なら微調整）
+    float m_radius = 0.25f; // 球の半径（プレイヤーの丸い頭部に合わせるイメージ）
+    float m_halfHeight = 0.45f; // 胴体の半分の長さ（頭/足の球を除いた高さの半分）
+
+    float m_moveSpeed = 3.5f; // m/s
+    float m_jumpInitial = 5.5f; // m/s
+    float m_velY = 0.0f;
+    bool  m_onGround = false;
+
+    // ---- 内部ヘルパ ----
+    // 足元 = 中心Y - (胴半長 + 半径) として床に固定
+    void ResolveGround(const PhysicsWorld& physics, DirectX::XMFLOAT3& pos);
+
+    // XZ の円 vs AABB で押し出し（Y の重なりは胴体の範囲で判定）
+    void ResolveWall(const PhysicsWorld& physics, DirectX::XMFLOAT3& pos);
+};
+
+
+
+
+
+//Source/Game/Select_Scene.cpp
+#include "Source/Game/Select_Scene.h"
+#include <windows.h>
+
+void Select_Scene::Update(const Input& input, double /*dt*/)
+{
+    (void)input; // デフォルト：ここでは状態のみ、遷移は外部で処理
+}
+
+GameSceneState Select_Scene::GetState() const
+{
+    GameSceneState st{};
+
+    // 色( RGB : カラー / A : 透過度)
+    st.clearColor[0] = 0.15f;
+    st.clearColor[1] = 0.25f;
+    st.clearColor[2] = 0.35f;
+    st.clearColor[3] = 1.0f; // 青寄り
+
+    // 回転（XYZ）
+    st.rotateEnable[0] = true; // X
+    st.rotateEnable[1] = true; // Y
+    st.rotateEnable[2] = true; // Z
+    st.rotateSpeed3[0] = 0.0f;
+    st.rotateSpeed3[1] = 0.0f;
+    st.rotateSpeed3[2] = 0.0f;
+
+    // 拡大（XYZ）
+    st.scaleEnable[0] = true; // X
+    st.scaleEnable[1] = true; // Y
+    st.scaleEnable[2] = true; // Z
+    st.scaleRate3[0] = 0.0f;
+    st.scaleRate3[1] = 0.0f;
+    st.scaleRate3[2] = 0.0f;
+
+    // 移動（XYZ）
+    st.moveEnable[0] = true; // X
+    st.moveEnable[1] = true; // Y
+    st.moveEnable[2] = true; // Z
+    st.moveSpeed3[0] += 0.0f;
+    st.moveSpeed3[1] += 0.0f;
+    st.moveSpeed3[2] += 0.0f;
+
+    return st;
+}
+
+
+
+
+
+//Source/Game/Select_Scene.h
+#pragma once
+#include "Source/Game/GameSceneBase.h"
+#include "Source/Game/GameSceneState.h"
+//==================================================
+// Select_Scene（セレクト）
+// 役割：ステージ/キャラ選択の仮画面。Enter で Play へ、Backspace で Title へ。
+// 表示：やや明るい背景、回転あり（ゆっくり）。
+//==================================================
+class Select_Scene : public GameSceneBase
+{
+public:
+    const wchar_t* Name() const override { return L"Select"; }
+    void Update(const Input& input, double /*dt*/) override;
+    GameSceneState GetState() const override;
+};
+
+
+
+
+
+//Source/Game/Title_Scene.cpp
+#include "Source/Game/Title_Scene.h"
+#include "Source/Game/GameSceneManager.h"
+#include <windows.h>
+
+// 入力に応じて遷移（実際の遷移は GameSceneManager 側で行う想定）
+// ※ デフォルト実装ではここでは状態のみ返し、
+//    遷移フックは外部（GameDirector など）でキーを見て SwitchTo を呼ぶ形にもできます。
+void Title_Scene::Update(const Input& input, double /*dt*/)
+{
+    (void)input; // ここでは状態更新なし（HUD 等で表示のみ）
+}
+
+GameSceneState Title_Scene::GetState() const
+{
+    GameSceneState st{};
+
+    // 色( RGB : カラー / A : 透過度)
+    st.clearColor[0] = 0.25f;
+    st.clearColor[1] = 0.10f;
+    st.clearColor[2] = 0.0f;
+    st.clearColor[3] = 1.0f; // 暗め背景
+
+    // 回転（XYZ）
+    st.rotateEnable[0] = true; // X
+    st.rotateEnable[1] = true; // Y
+    st.rotateEnable[2] = true; // Z
+    st.rotateSpeed3[0] = 0.0f;
+    st.rotateSpeed3[1] = 0.0f;
+    st.rotateSpeed3[2] = 0.0f;
+
+    // 拡大（XYZ）
+    st.scaleEnable[0] = true; // X
+    st.scaleEnable[1] = true; // Y
+    st.scaleEnable[2] = true; // Z
+    st.scaleRate3[0] = 0.0f;
+    st.scaleRate3[1] = 0.0f;
+    st.scaleRate3[2] = 0.0f;
+
+    // 移動（XYZ）
+    st.moveEnable[0] = true; // X
+    st.moveEnable[1] = true; // Y
+    st.moveEnable[2] = true; // Z
+    st.moveSpeed3[0] += 0.0f;
+    st.moveSpeed3[1] += 0.0f;
+    st.moveSpeed3[2] += 0.0f;
+
+    return st;
+}
+
+
+
+
+
+//Source/Game/Title_Scene.h
+#pragma once
+#include "Source/Game/GameSceneBase.h"
+#include "Source/Game/GameSceneState.h"
+#include "Source/Game/GameSceneID.h"
+//==================================================
+// Title_Scene（タイトル）
+// 役割：最初の画面。Enter で Select へ、ESC で終了（任意）。
+// 表示：暗め背景、回転なし。
+//==================================================
+class Title_Scene : public GameSceneBase
+{
+public:
+    const wchar_t* Name() const override { return L"Title"; }
+    void OnEnter() override {}
+    void Update(const Input& input, double /*dt*/) override;
+    GameSceneState GetState() const override;
+};
+
+
+
+
+
+//Source/Game/GameSceneManager.cpp
+#include "Source/Game/GameSceneManager.h"
+#include "Source/Game/Title_Scene.h"
+#include "Source/Game/Select_Scene.h"
+#include "Source/Game/Play_Scene.h"
+#include "Source/Game/Clear_Scene.h"
+#include "Source/Game/GameOver_Scene.h"
+
+bool GameSceneManager::Initialize()
+{
+    m_scenes.clear();
+    m_scenes.emplace(GameSceneID::Title, std::make_unique<Title_Scene>());
+    m_scenes.emplace(GameSceneID::Select, std::make_unique<Select_Scene>());
+    m_scenes.emplace(GameSceneID::Play, std::make_unique<Play_Scene>());
+    m_scenes.emplace(GameSceneID::Clear, std::make_unique<Clear_Scene>());
+    m_scenes.emplace(GameSceneID::GameOver, std::make_unique<GameOver_Scene>());
+    m_current = GameSceneID::Title;
+    if (auto* s = m_scenes[m_current].get()) s->OnEnter();
+    return true;
+}
+
+void GameSceneManager::Update(const Input& input, double dt)
+{
+    auto it = m_scenes.find(m_current);
+    if (it == m_scenes.end()) return;
+    it->second->Update(input, dt);
+}
+
+void GameSceneManager::SwitchTo(GameSceneID id)
+{
+    if (m_current == id) return;
+    if (m_scenes.count(m_current)) m_scenes[m_current]->OnExit();
+    m_current = id;
+    if (m_scenes.count(m_current)) m_scenes[m_current]->OnEnter();
+}
+
+GameSceneState GameSceneManager::GetState() const
+{
+    auto it = m_scenes.find(m_current);
+    if (it == m_scenes.end()) return GameSceneState{};
+    return it->second->GetState();
+}
+
+const wchar_t* GameSceneManager::CurrentName() const
+{
+    auto it = m_scenes.find(m_current);
+    if (it == m_scenes.end()) return L"Unknown";
+    return it->second->Name();
+}
+
+
+
+
+
+//Source/Game/GameSceneManager.h
+#pragma once
+#include <memory>
+#include <unordered_map>
+#include "Source/Game/GameSceneID.h"
+#include "Source/Game/GameSceneBase.h"
+#include "Source/Game/GameSceneState.h"
+#include "Source/DirectX/Input.h"
+//==================================================
+// GameSceneManager（ゲーム側）
+// 役割：Title/Select/Play/Clear/GameOver の管理と遷移
+// ・Initialize：各シーンを生成して登録
+// ・Update    ：現在シーンを更新（必要なら遷移）
+// ・SwitchTo  ：明示的なシーン切替
+// ・GetState  ：レンダリングへ渡す表示パラメータ取得
+//==================================================
+class GameSceneManager
+{
+public:
+    GameSceneManager() = default;
+    ~GameSceneManager() = default;
+    bool Initialize();
+    void Update(const Input& input, double dt);
+
+    void SwitchTo(GameSceneID id);
+    GameSceneID GetCurrent() const { return m_current; }
+    GameSceneState GetState() const;
+    const wchar_t* CurrentName() const;
+private:
+    GameSceneID m_current{ GameSceneID::Title };
+    std::unordered_map<GameSceneID, std::unique_ptr<GameSceneBase>> m_scenes;
+};
+
+
+
+
+
+//Source/Game/GameApp.h
+#pragma once
+#include "GameDirector.h"
+#include "Source/Game/GameSceneManager.h"
+#include "Source/DirectX/SimpleHUD.h"
+#include "Source/Game/SpawnConfig.h"  
+//==================================================
+// GameApp（ゲーム側最小統合）
+// 役割：GameSceneManager + GameDirector + HUD を束ね、
+//       毎フレームの遷移と HUD 表示テキストを管理。
+//==================================================
+class GameApp
+{
+public:
+    bool Initialize() { return m_gsm.Initialize(); }
+    void Update(const Input& input, double dt)
+    {
+        m_gsm.Update(input, dt);
+        m_director.ApplyTransitions(input, m_gsm);
+    }
+    const GameSceneManager& Scene() const { return m_gsm; }
+    GameSceneManager& Scene() { return m_gsm; }
+
+    // プレイヤー初期スポーン設定（Game側で適宜呼び出し）
+    void SetPlayerSpawn(const PlayerSpawnConfig& cfg) { m_playerSpawn = cfg; }
+    const PlayerSpawnConfig& PlayerSpawn() const { return m_playerSpawn; }
+
+private:
+    GameSceneManager m_gsm;
+    GameDirector     m_director;
+
+    // プレイヤー初期スポーン設定（デフォルト値あり）
+    PlayerSpawnConfig m_playerSpawn;
+};
+
+
+
+
+
+//Source/Game/GameDirector.h
+#pragma once
+#include "Source/Game/GameSceneManager.h"
+#include "Source/Game/GameSceneID.h"
+#include "Source/Game/GameSceneState.h"
+#include "Source/DirectX/Input.h"
+//==================================================
+// GameDirector（遷移制御ヘルパー）
+// 役割：キー入力に応じて GameSceneManager::SwitchTo を呼ぶデフォルト実装
+// ・Title    : Enter→Select
+// ・Select   : Enter→Play, Backspace('B')→Title
+// ・Play     : 'C'→Clear, 'O'→GameOver, 'B'→Select
+// ・Clear    : Enter→Title, 'B'→Select
+// ・GameOver : Enter→Title
+//==================================================
+class GameDirector
+{
+public:
+    void ApplyTransitions(const Input& input, GameSceneManager& gsm)
+    {
+        switch (gsm.GetCurrent())
+        {
+        case GameSceneID::Title:
+            if (input.IsKeyUp(VK_RETURN)) gsm.SwitchTo(GameSceneID::Select);
+            break;
+        case GameSceneID::Select:
+            if (input.IsKeyUp(VK_RETURN)) gsm.SwitchTo(GameSceneID::Play);
+            if (input.IsKeyUp(VK_BACK) || input.IsKeyUp('B')) gsm.SwitchTo(GameSceneID::Title);
+            break;
+        case GameSceneID::Play:
+            if (input.IsKeyUp('C')) gsm.SwitchTo(GameSceneID::Clear);
+            if (input.IsKeyUp('O')) gsm.SwitchTo(GameSceneID::GameOver);
+            if (input.IsKeyUp('B')) gsm.SwitchTo(GameSceneID::Select);
+            break;
+        case GameSceneID::Clear:
+            if (input.IsKeyUp(VK_RETURN)) gsm.SwitchTo(GameSceneID::Title);
+            if (input.IsKeyUp('B')) gsm.SwitchTo(GameSceneID::Select);
+            break;
+        case GameSceneID::GameOver:
+            if (input.IsKeyUp(VK_RETURN)) gsm.SwitchTo(GameSceneID::Title);
+            break;
+        }
+    }
+};
+
+
+
+
+
+//Source/Game/GameSceneBase.h
+#pragma once
+#include "Source/DirectX/Input.h" // 入力（エンジン側）
+
+//==================================================
+// GameSceneBase
+// 役割：ゲーム側シーンの共通インターフェース
+// ・OnEnter/OnExit：シーン遷移フック
+// ・Update：入力に応じた内部状態更新
+// ・GetState：レンダリング用パラメータ（背景色等）の取得
+//==================================================
+struct GameSceneState;
+
+class GameSceneBase
+{
+public:
+    virtual ~GameSceneBase() = default;
+    virtual const wchar_t* Name() const = 0; // シーン名（HUD 等に表示用）
+    virtual void OnEnter() {}
+    virtual void OnExit() {}
+    virtual void Update(const Input& input, double dt) = 0;
+    virtual GameSceneState GetState() const = 0;
+};
+
+
+
+
+
+//Source/Game/GameSceneID.h
+#pragma once
+//==================================================
+// GameSceneID
+// 役割：ゲーム側のシーン識別子（Title/Select/Play/Clear/GameOver）
+//==================================================
+enum class GameSceneID
+{
+    Title,
+    Select,
+    Play,
+    Clear,
+    GameOver
+};
+
+
+
+
+
+//Source/Game/GameSceneState.h
+#pragma once
+//==================================================
+// GameSceneState
+// 役割：現在のシーンがレンダリング／更新へ渡す「表示・変換」パラメータ
+// ・clearColor   : 背景色 RGBA
+//
+// ・rotateEnable : 各軸の回転 ON/OFF       （index 0:X, 1:Y, 2:Z）
+// ・rotateSpeed3 : 各軸の回転速度 (rad/s)  （index 0:X, 1:Y, 2:Z）
+//
+// ・scaleEnable  : 各軸の拡大縮小 ON/OFF   （index 0:X, 1:Y, 2:Z）
+// ・scaleRate3   : 各軸のスケール変化率(/s)（正で拡大・負で縮小）
+//
+// ・moveEnable   : 各軸の移動 ON/OFF       （index 0:X, 1:Y, 2:Z）
+// ・moveSpeed3   : 各軸の移動速度 (unit/s) （ワールド座標系の単位/秒）
+// 
+//==================================================
+struct GameSceneState
+{
+    // 背景色（RGBA）
+    float clearColor[4]{ 0.0f, 0.0f, 0.0f, 1.0f };
+
+    // 回転（XYZ）
+    bool  rotateEnable[3]{ false, false, false };  // X, Y, Z の順
+    float rotateSpeed3[3]{ 0.0f, 0.0f, 0.0f };     // rad/s
+
+    // 拡大縮小（XYZ）
+    bool  scaleEnable[3]{ false, false, false };   // X, Y, Z の順
+    float scaleRate3[3]{ 0.0f, 0.0f, 0.0f };      // 1.0/秒の増減レート
+
+    // 平行移動（XYZ）
+    bool  moveEnable[3]{ false, false, false };   // X, Y, Z の順
+    float moveSpeed3[3]{ 0.0f, 0.0f, 0.0f };      // 単位/秒
+};
+
+
+
+
+

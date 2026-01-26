@@ -2,54 +2,91 @@
 #include "Source/DirectX/Input.h"
 #include <DirectXMath.h>
 #include <cmath>
+#include <cfloat>   // FLT_MAX
+#include <algorithm>
+
 #undef max
 #undef min
+
 using namespace DirectX;
 
-XMFLOAT3 Player::Position() const
+
+//--------------------------------------------------
+// Attach：ModelのローカルAABBから「原点→足元/中心」オフセットを自動計算
+//--------------------------------------------------
+void Player::Attach(GameObject* obj)
 {
-    if (!m_obj || !m_obj->GetModel()) return { 0,0,0 };
-    return m_obj->GetModel()->GetPosition();
+    m_obj = obj;
+
+    // 初期物理位置は「今のモデル位置を一旦カプセル中心とみなす」
+    // ※ すぐ SetPhysicsPosition で上書きされる運用を想定
+    if (m_obj && m_obj->GetModel())
+    {
+        m_physPos = m_obj->GetModel()->GetPosition();
+        RecalcModelOffsets();
+        ApplyToModel();
+    }
+
+    m_hasPrevPhys = false;
 }
 
-//----------------------------------------------
-// 足元をブロック上面に固定（埋まり防止の最重要処理）
-//----------------------------------------------
-void Player::ResolveGround(const PhysicsWorld& physics, XMFLOAT3& pos)
+void Player::SetCapsule(float radius, float halfHeight)
 {
-    // カプセルの「足元高さ」 = 中心Y - (胴半長 + 半径)
-    const float footY0 = pos.y - (m_halfHeight + m_radius);
+    m_radius = radius;
+    m_halfHeight = halfHeight;
 
-    float bestGroundY = -FLT_MAX;
-    bool grounded = false;
+    RecalcModelOffsets();
+    ApplyToModel();
+}
 
-    for (const auto& aabb : physics.StaticAABBs())
-    {
-        // XZ が箱の上にあるか（円の半径ぶんも加味）
-        if (pos.x + m_radius < aabb.min.x) continue;
-        if (pos.x - m_radius > aabb.max.x) continue;
-        if (pos.z + m_radius < aabb.min.z) continue;
-        if (pos.z - m_radius > aabb.max.z) continue;
+//--------------------------------------------------
+// モデルのローカルAABB(min.y)から、原点→足元・原点→カプセル中心を算出
+//--------------------------------------------------
+void Player::RecalcModelOffsets()
+{
+    if (!m_obj || !m_obj->GetModel()) return;
 
-        // 足元が箱の上面を下回った/接触したら候補
-        if (footY0 <= aabb.max.y)
-        {
-            bestGroundY = std::max(bestGroundY, aabb.max.y);
-            grounded = true;
-        }
-    }
+    Model* mdl = m_obj->GetModel();
 
-    if (grounded)
-    {
-        // 床の見た目どおりにピッタリ乗せる
-        pos.y = bestGroundY + (m_halfHeight + m_radius);
-        m_velY = 0.0f;
-        m_onGround = true;
-    }
-    else
-    {
-        m_onGround = false;
-    }
+    XMFLOAT3 lmin{}, lmax{};
+    mdl->GetLocalBounds(lmin, lmax);
+
+    // スケール（YだけでOK：縦方向補正）
+    const float sy = mdl->GetScale().y;
+
+    // 原点→足元（ローカルAABBのmin.y）
+    m_modelFootYFromOrigin = lmin.y * sy;
+
+    // 足元→カプセル中心 のオフセット
+    const float centerFromFoot = (m_halfHeight + m_radius);
+
+    // 原点→カプセル中心
+    m_modelCenterYFromOrigin = m_modelFootYFromOrigin + centerFromFoot;
+}
+
+//--------------------------------------------------
+// 物理位置（カプセル中心）から、モデル原点の描画位置を決めて反映
+//--------------------------------------------------
+void Player::ApplyToModel()
+{
+    if (!m_obj || !m_obj->GetModel()) return;
+
+    Model* mdl = m_obj->GetModel();
+
+    // 物理中心 = 原点 + (原点→中心)
+    // よって 原点 = 物理中心 - (原点→中心)
+    XMFLOAT3 originPos = m_physPos;
+    originPos.y = m_physPos.y - m_modelCenterYFromOrigin;
+
+    mdl->SetPosition(originPos);
+}
+
+//--------------------------------------------------
+void Player::SetPhysicsPosition(const XMFLOAT3& p)
+{
+    m_physPos = p;
+    ApplyToModel();
+    m_hasPrevPhys = false;
 }
 
 //----------------------------------------------
@@ -66,7 +103,6 @@ void Player::ResolveWall(const PhysicsWorld& physics, XMFLOAT3& pos)
         // AABB 上の最近点（XZ）
         float cx = std::clamp(pos.x, aabb.min.x, aabb.max.x);
         float cz = std::clamp(pos.z, aabb.min.z, aabb.max.z);
-
         float dx = pos.x - cx;
         float dz = pos.z - cz;
         float d2 = dx * dx + dz * dz;
@@ -85,19 +121,85 @@ void Player::ResolveWall(const PhysicsWorld& physics, XMFLOAT3& pos)
     }
 }
 
+//----------------------------------------------
+// 足元をブロック上面に固定（埋まり防止の最重要処理）
+//----------------------------------------------
+void Player::ResolveGround(const PhysicsWorld& physics, DirectX::XMFLOAT3& pos, const DirectX::XMFLOAT3& prevPos)
+{
+    // 上昇中に床へ吸われるのを防ぐ（必要なら残す）
+    if (m_velY > 0.0f)
+    {
+        m_onGround = false;
+        return;
+    }
+
+    const float offset = (m_halfHeight + m_radius);
+    const float prevFootY = prevPos.y - offset;
+    const float currFootY = pos.y - offset;
+
+    float bestTopY = -FLT_MAX;
+    bool grounded = false;
+
+    const float snap = 0.12f; // 着地許容（調整可：0.05～0.2）
+    const float eps = 1e-4f;
+
+    for (const auto& aabb : physics.StaticAABBs())
+    {
+        // XZ 判定（半径込み）
+        if (pos.x + m_radius < aabb.min.x) continue;
+        if (pos.x - m_radius > aabb.max.x) continue;
+        if (pos.z + m_radius < aabb.min.z) continue;
+        if (pos.z - m_radius > aabb.max.z) continue;
+
+        const float topY = aabb.max.y;
+
+        // 「前フレームで床より上にいて」→「今フレームで床面に到達/通過」したときだけ着地
+        const bool wasAbove = (prevFootY >= topY - eps);
+        const bool nowBelowOrNear = (currFootY <= topY + snap);
+
+        if (wasAbove && nowBelowOrNear)
+        {
+            bestTopY = std::max(bestTopY, topY);
+            grounded = true;
+        }
+    }
+
+    if (grounded)
+    {
+        // 床上に固定（埋まり防止）
+        pos.y = bestTopY + offset;
+        m_velY = 0.0f;
+        m_onGround = true;
+    }
+    else
+    {
+        m_onGround = false;
+    }
+}
+
 void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics, double dt)
 {
     if (!m_obj || !m_obj->GetModel()) return;
-
     Model* mdl = m_obj->GetModel();
+
+    // 物理位置（カプセル中心）を基準にする
     XMFLOAT3 p = mdl->GetPosition();
     const float dts = static_cast<float>(dt);
+
+    // 前フレーム位置の確保（初回だけ現在位置で初期化）
+    if (!m_hasPrevPhys)
+    {
+        m_prevPhys = p;
+        m_hasPrevPhys = true;
+    }
+    XMFLOAT3 prevP = p;
 
     // --- 1) カメラ基準ベクトル（XZ に射影） ---
     XMMATRIX V = cam.GetView();
     XMMATRIX inv = XMMatrixInverse(nullptr, V);
     XMVECTOR camF = XMVector3Normalize(inv.r[2]); // +Z
     XMVECTOR camR = XMVector3Normalize(inv.r[0]); // +X
+
     camF = XMVectorSet(XMVectorGetX(camF), 0.0f, XMVectorGetZ(camF), 0.0f);
     camR = XMVectorSet(XMVectorGetX(camR), 0.0f, XMVectorGetZ(camR), 0.0f);
     camF = XMVector3Normalize(camF);
@@ -145,13 +247,19 @@ void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics
     }
 
     // 次に床（最終的にここで位置を確定）
-    ResolveGround(physics, p);
+    ResolveGround(physics, p, prevP);
 
     // --- 6) 見た目の向き（Yaw）をカメラ forward に揃える ---
     float yawRad = std::atan2(XMVectorGetX(camF), XMVectorGetZ(camF));
     float yawDeg = DirectX::XMConvertToDegrees(yawRad);
 
     // 反映
-    mdl->SetPosition(p);
     mdl->SetRotationEuler({ 0.0f, yawDeg, 0.0f });
+
+    // 物理位置確定 → モデルに反映
+    m_physPos = p;
+    ApplyToModel();
+
+    // prevPos 更新
+    m_prevPhys = p;
 }

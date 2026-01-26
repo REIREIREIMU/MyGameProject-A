@@ -3,6 +3,8 @@
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "d3dcompiler.lib")
 #include <windows.h>
+#include <cfloat> // FLT_MAX
+
 #undef max
 #undef min
 using namespace DirectX;
@@ -332,7 +334,6 @@ bool Direct3D::CreateFullScreenQuad()
 
 bool Direct3D::InitEngineObjects()
 {
-
     // シェーダ（BasicShader.hlsl の VSTex/PSTex を ShaderProgram で）
     if (!m_shaderBasic.Initialize(m_device, L"Shader\\BasicShader.hlsl",
         ShaderProgram::ShaderType::BasicTextured)) return false;
@@ -365,13 +366,13 @@ bool Direct3D::InitEngineObjects()
     // 物理の初期化
     m_physics.Initialize();
 
-    // ★ AssetSpawner（登録）
+    // AssetSpawner（登録）
     m_spawner = std::make_unique<AssetSpawner>(m_device, &m_shaderBasic, &m_cb, &m_textures, &m_objects);
     m_spawner->Register(L"Player", AssetSpawner::FbxAssetDesc{ L"Assets\\player_model.fbx", /*texIndex*/3 });
     m_spawner->Register(L"Ground", AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/1 });
     m_spawner->Register(L"Crate", AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",         /*texIndex*/2 });
 
-    // ★ 地面用ブロック（見た目=当たり）：例として原点付近に 1m 立方体を配置
+    //    地面用ブロック（見た目=当たり）：例として原点付近に 1m 立方体を配置
     //    以前の AddStaticAABB({-0.5,-0.5,0.0},{0.5,0.5,1.0}) は削除！
     //    代わりにメッシュからワールド AABB を自動登録します。
     if (m_spawner)
@@ -401,17 +402,55 @@ bool Direct3D::InitEngineObjects()
         );
     }
 
-    // ★ プレイヤーのスポーン（従来どおり）
+    // ===========================
+    //  プレイヤーのスポーン（必ず床の上）
+    // ===========================
     const PlayerSpawnConfig& cfg = m_game.PlayerSpawn();
-    if (auto* pObj = m_spawner->SpawnFBX(L"Player", cfg.position, cfg.scale, /*layer*/0, L"Player"))
+
+    // 物理カプセル値（Player::SetCapsule と一致必須）
+    const float kPlayerRadius = 0.25f;
+    const float kPlayerHalfHeight = 1.75f;
+
+    // XZは設定値を使う
+    DirectX::XMFLOAT3 physSpawn = cfg.position;
+
+    // そのXZ直下で「最も高い床面(topY)」を探す
+    float bestTopY = -FLT_MAX;
+    for (const auto& box : m_physics.StaticAABBs())
+    {
+        if (physSpawn.x + kPlayerRadius < box.min.x) continue;
+        if (physSpawn.x - kPlayerRadius > box.max.x) continue;
+        if (physSpawn.z + kPlayerRadius < box.min.z) continue;
+        if (physSpawn.z - kPlayerRadius > box.max.z) continue;
+
+        bestTopY = std::max(bestTopY, box.max.y);
+    }
+
+    // 床が見つかったら「カプセル中心」を床の上に置く
+    if (bestTopY > -FLT_MAX / 2.0f)
+    {
+        physSpawn.y = bestTopY + (kPlayerHalfHeight + kPlayerRadius) + 0.05f; // 少し余裕
+    }
+    else
+    {
+        // 念のため：床が見つからない時は高めに出す（落下してもOK）
+        physSpawn.y = cfg.position.y + 5.0f;
+    }
+
+    // Spawn（最初のモデル位置は何でもいいが、とりあえず物理中心Yで）
+    if (auto* pObj = m_spawner->SpawnFBX(L"Player", physSpawn, cfg.scale, 0, L"Player"))
     {
         if (Model* mdl = pObj->GetModel())
             mdl->SetRotationEuler({ 0.0f, cfg.yawDeg, 0.0f });
+
         m_player.Attach(pObj);
-        // 見た目により、微調整したければここを変更
-        m_player.SetCapsule(0.25f, 1.75f/*0.45f*/);
+        m_player.SetCapsule(kPlayerRadius, kPlayerHalfHeight);
         m_player.SetMoveSpeed(4.0f);
         m_player.SetJumpSpeed(6.0f);
+        m_player.Reset();
+
+        // 最終的な物理スポーンを確定（モデル原点は Player 側が自動補正）
+        m_player.SetPhysicsPosition(physSpawn);
     }
 
     return true;

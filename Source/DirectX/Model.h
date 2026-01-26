@@ -46,7 +46,14 @@ public:
     DirectX::XMFLOAT3 GetScale()    const { return m_scale; }
     DirectX::XMFLOAT3 GetRotationDeg() const { return m_rotDeg; }
 
-    // ★ 追加：ワールド AABB（回転込みで正確）
+    // ローカルAABB取得（モデル原点基準）
+    void GetLocalBounds(DirectX::XMFLOAT3& outMin, DirectX::XMFLOAT3& outMax) const
+    {
+        outMin = m_localMin;
+        outMax = m_localMax;
+    }
+
+    // ワールド AABB（回転込みで正確）
     void ComputeWorldAABB(AABB& out) const;
 
 private:

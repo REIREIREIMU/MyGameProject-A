@@ -1,0 +1,2863 @@
+//Source/DirectX/Animator.h
+#pragma once
+#include <DirectXMath.h>
+#include <vector>
+//==================================================
+// Animator
+// 役割：アニメーション時間管理とボーン行列配列の生成（最小）
+// ・実装簡略化：単一クリップ、ループ再生、線形補間
+// ・FBX取り込みの詳細は将来拡張（ここでは行列配列を外部から供給でもOK）
+//==================================================
+class Animator
+{
+public:
+    Animator() = default;
+
+    void Reset(int boneCount) { m_boneCount = boneCount; m_time = 0.0f; }
+    void Tick(float dt) { m_time += dt; } // ループ前提なら time をモジュロ処理
+
+    const DirectX::XMMATRIX* GetBoneMatrices() const { return m_mats.data(); }
+    int  GetBoneCount() const { return m_boneCount; }
+
+    // 実装時：クリップ/キーフレームから m_mats を更新
+    void SetMatrices(const std::vector<DirectX::XMMATRIX>& mats)
+    {
+        m_mats = mats; m_boneCount = (int)mats.size();
+    }
+
+private:
+    float m_time = 0.0f;
+    int   m_boneCount = 0;
+    std::vector<DirectX::XMMATRIX> m_mats;
+};
+
+
+
+
+
+//Source/DirectX/Camera.cpp
+#include "Source/DirectX/Camera.h"
+#include "Source/DirectX/Input.h"
+#include "Source/DirectX/PhysicsWorld.h"
+#include <DirectXMath.h>
+using namespace DirectX;
+
+bool Camera::Initialize(float aspect, float fovDeg, float nearZ, float farZ)
+{
+    m_aspect = aspect;
+    m_fov = XMConvertToRadians(fovDeg);
+    m_nearZ = nearZ;
+    m_farZ = farZ;
+    return true;
+}
+
+XMMATRIX Camera::GetView() const
+{
+    XMMATRIX rot = XMMatrixRotationRollPitchYaw(m_pitch, m_yaw, 0.0f);
+    XMVECTOR pos = XMLoadFloat3(&m_pos);
+    XMVECTOR fwd = XMVector3TransformNormal(XMVectorSet(0, 0, 1, 0), rot);
+    XMVECTOR target = XMVectorAdd(pos, fwd);
+    XMVECTOR up = XMVector3TransformNormal(XMVectorSet(0, 1, 0, 0), rot);
+    return XMMatrixLookAtLH(pos, target, up);
+}
+
+XMMATRIX Camera::GetProj() const
+{
+    return XMMatrixPerspectiveFovLH(m_fov, m_aspect, m_nearZ, m_farZ);
+}
+
+void Camera::UpdateFree(const Input& input)
+{
+    XMMATRIX rot = XMMatrixRotationRollPitchYaw(m_pitch, m_yaw, 0.0f);
+    XMVECTOR fwd = XMVector3TransformNormal(XMVectorSet(0, 0, 1, 0), rot);
+    XMVECTOR right = XMVector3TransformNormal(XMVectorSet(1, 0, 0, 0), rot);
+    XMVECTOR up = XMVector3TransformNormal(XMVectorSet(0, 1, 0, 0), rot);
+    XMVECTOR pos = XMLoadFloat3(&m_pos);
+
+    const float moveStep = MoveStep();
+    const float rotStep = RotateStep();
+
+    if (input.IsKey('W')) pos = XMVectorAdd(pos, XMVectorScale(fwd, moveStep));
+    if (input.IsKey('S')) pos = XMVectorAdd(pos, XMVectorScale(fwd, -moveStep));
+    if (input.IsKey('D')) pos = XMVectorAdd(pos, XMVectorScale(right, moveStep));
+    if (input.IsKey('A')) pos = XMVectorAdd(pos, XMVectorScale(right, -moveStep));
+    if (input.IsKey('E')) pos = XMVectorAdd(pos, XMVectorScale(up, moveStep));
+    if (input.IsKey('Q')) pos = XMVectorAdd(pos, XMVectorScale(up, -moveStep));
+
+    if (input.IsKey(VK_RIGHT)) m_yaw += rotStep;
+    if (input.IsKey(VK_LEFT))  m_yaw -= rotStep;
+    if (input.IsKey(VK_DOWN))  m_pitch += rotStep;
+    if (input.IsKey(VK_UP))    m_pitch -= rotStep;
+
+    const float kPitchMax = XMConvertToRadians(89.0f);
+    if (m_pitch > kPitchMax) m_pitch = kPitchMax;
+    if (m_pitch < -kPitchMax) m_pitch = -kPitchMax;
+
+    XMStoreFloat3(&m_pos, pos);
+}
+
+void Camera::UpdateOrbitMouse(const Input& input, const PhysicsWorld* physics, const XMFLOAT3& targetPos)
+{
+    // ホイールで距離変更
+    const int wheel = input.WheelDelta();
+    if (wheel != 0)
+    {
+        m_orbitDistance -= 0.2f * (wheel / 120.0f);
+    }
+
+    // 左ドラッグで角度
+    if (input.IsMouse(Input::MouseButton::Left))
+    {
+        POINT d = input.MouseDelta();
+        const float sensYaw = RotateStep();
+        const float sensPitch = RotateStep();
+        m_orbitYaw += sensYaw * (d.x * 0.2f);
+        m_orbitPitch += sensPitch * (d.y * 0.2f);
+    }
+
+    // クランプ
+    m_orbitDistance = (std::max)(m_orbitMin, (std::min)(m_orbitMax, m_orbitDistance));
+    m_orbitPitch = (std::max)(m_orbitPitchMin, (std::min)(m_orbitPitchMax, m_orbitPitch));
+
+    // ターゲット基準の向き
+    XMMATRIX rot = XMMatrixRotationRollPitchYaw(m_orbitPitch, m_orbitYaw, 0.0f);
+    XMVECTOR fwd = XMVector3TransformNormal(XMVectorSet(0, 0, 1, 0), rot);
+    XMVECTOR tgt = XMVectorSet(targetPos.x, targetPos.y + m_orbitHeight, targetPos.z, 1);
+
+    // 望遠位置
+    XMVECTOR desiredCamPos = XMVectorSubtract(tgt, XMVectorScale(fwd, m_orbitDistance));
+
+    // Raycast（障害物手前寄せ）は必要ならここで（現状は省略/既存互換）
+    float hitFraction = 1.0f;
+    if (physics)
+    {
+        // 既存の RaycastAABB を使った簡易手前寄せ（必要に応じて有効化）
+        // RayHit hit = physics->RaycastAABB(tgt, desiredCamPos);
+        // if (hit.hit) hitFraction = hit.fraction;
+    }
+
+    XMVECTOR camPos = XMVectorSubtract(tgt, XMVectorScale(fwd, m_orbitDistance * hitFraction));
+    XMStoreFloat3(&m_pos, camPos);
+
+    // 内部角度を同期（View 一貫性）
+    m_yaw = m_orbitYaw;
+    m_pitch = m_orbitPitch;
+}
+
+
+
+
+
+//Source/DirectX/Camera.h
+#pragma once
+#include <DirectXMath.h>
+
+//==================================================
+// Camera
+// 役割：View/Proj 行列の生成＋カメラ操作（Free / TPS Orbit）を内包。
+// 変更点：TPS の注視高さ（m_orbitHeight）を 1.5 → 1.1 に下げる。
+//==================================================
+class Input;        // 前方宣言
+class PhysicsWorld; // 前方宣言
+
+class Camera
+{
+public:
+    Camera() = default;
+    ~Camera() = default;
+
+    bool Initialize(float aspect, float fovDeg = 60.0f, float nearZ = 0.1f, float farZ = 100.0f);
+    DirectX::XMMATRIX GetView() const;
+    DirectX::XMMATRIX GetProj() const;
+
+    void SetPosition(const DirectX::XMFLOAT3& p) { m_pos = p; }
+    DirectX::XMFLOAT3 GetPosition() const { return m_pos; }
+
+    void SetYawPitch(float yawRad, float pitchRad) { m_yaw = yawRad; m_pitch = pitchRad; }
+
+    void SetMoveSpeed(float s) { m_moveSpeed = s; }
+    void SetRotateSpeed(float s) { m_rotateSpeed = s; }
+    float MoveSpeed()   const { return m_moveSpeed; }
+    float RotateSpeed() const { return m_rotateSpeed; }
+    float MoveStep()    const { return m_moveStep; }
+    float RotateStep()  const { return m_rotateStep; }
+
+    void SetAspect(float a) { m_aspect = a; }
+
+    // 操作
+    void UpdateFree(const Input& input);
+    void UpdateOrbitMouse(const Input& input, const PhysicsWorld* physics, const DirectX::XMFLOAT3& targetPos);
+
+private:
+    // 姿勢
+    float m_yaw = 0.0f;
+    float m_pitch = 0.0f;
+    DirectX::XMFLOAT3 m_pos{ 0.0f, 0.0f, -2.0f };
+
+    // 速度・ステップ
+    float m_moveSpeed = 6.0f;
+    float m_rotateSpeed = DirectX::XMConvertToRadians(180.0f);
+    float m_moveStep = 0.02f;
+    float m_rotateStep = DirectX::XMConvertToRadians(1.5f);
+
+    // 投影
+    float m_aspect = 1.5f;
+    float m_fov = DirectX::XMConvertToRadians(60.0f);
+    float m_nearZ = 0.1f;
+    float m_farZ = 100.0f;
+
+    // Orbit(TPS)
+    float m_orbitDistance = 4.0f;
+    float m_orbitMin = 1.0f;
+    float m_orbitMax = 6.0f;
+    float m_orbitYaw = 0.0f;
+    float m_orbitPitch = DirectX::XMConvertToRadians(15.0f);
+    float m_orbitPitchMin = DirectX::XMConvertToRadians(-30.0f);
+    float m_orbitPitchMax = DirectX::XMConvertToRadians(60.0f);
+    float m_orbitHeight = -0.5f; // ★以前の 1.5f から少し低く
+};
+
+
+
+
+
+//Source/DirectX/Direct3D.cpp
+#include "Direct3D.h"
+#include <d3dcompiler.h>
+#pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "d3dcompiler.lib")
+#include <windows.h>
+#undef max
+#undef min
+using namespace DirectX;
+
+bool Direct3D::Initialize(HWND hWnd, int width, int height)
+{
+    m_hWnd = hWnd;
+    m_width = width;
+    m_height = height;
+
+    // COM 初期化（WICなど）
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
+    if (!CreateDeviceAndSwapChain()) return false;
+    if (!CreateRenderTarget()) return false;
+    if (!CreateDepthStencil()) return false;
+    SetViewport();
+
+    // ランタイム系
+    if (!m_states.Initialize(m_device)) return false;
+    if (!m_input.Initialize(hWnd))      return false;
+    if (!m_game.Initialize())           return false;
+    m_hud.Initialize(m_hWnd);
+
+    // エンジン内のオブジェクト初期化（シェーダ/CB/テクスチャ/モデル等）
+    if (!InitEngineObjects()) return false;
+
+    return true;
+}
+
+void Direct3D::RenderFrame()
+{
+    // 1) 入力更新
+    m_timer.Tick();
+    const double dt = m_timer.DeltaSeconds();
+    m_input.Update();
+
+    // 2) 終了要求（ESC）
+    if (m_input.QuitRequested())
+    {
+        PostQuitMessage(0);
+        return;
+    }
+
+    // 3) ゲームシーン更新（入力・時間）
+    m_game.Update(m_input, dt);
+
+    // 現在シーンと状態
+    const GameSceneID cur = m_game.Scene().GetCurrent();
+    GameSceneState gst = m_game.Scene().GetState();
+
+    // 4) 背景クリア
+    m_context->ClearRenderTargetView(m_rtv, gst.clearColor);
+    m_context->ClearDepthStencilView(m_dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
+
+    // 不透明描画ステート（3D描く場合に備えて先に適用しておく）
+    m_states.BindDefaultOpaque(m_context);
+
+    // --- ★ここから分岐：Play 以外は3D非表示＋中央文字のみ ---
+    if (cur != GameSceneID::Play)
+    {
+        if (cur == GameSceneID::Select && m_texSelectBG >= 0)
+        {
+            // 1) フルスクリーン専用シェーダ
+            m_shaderFSQ.Set(m_context);
+
+            // 2) b0 は使わないが、共通コードとして恒等行列を渡しておく（無害）
+            using namespace DirectX;
+            XMMATRIX I = XMMatrixIdentity();
+            m_cb.Update(m_context, I, I);
+            m_cb.BindVS(m_context);
+
+            // 3) 背景テクスチャ（t0/s0）
+            m_textures.SetActive(m_texSelectBG);
+            m_textures.BindPS(m_context, 0);
+
+            // 4) IA はレイアウト nullptr, VB/IB なし、トポロジだけ三角形リスト
+            m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+            // 5) 不透明ステート（デフォルト）
+            m_states.BindDefaultOpaque(m_context);
+
+            // 6) 3頂点だけ描く
+            m_context->Draw(3, 0);
+        }
+
+        // HUD: 左上情報（FPSなど）はそのまま（必要なければコメントアウト可）
+        {
+            wchar_t buf[256];
+            swprintf_s(buf, L"FPS: %.1f", dt > 0.0 ? (1.0 / dt) : 0.0);
+            m_hud.AddLine(buf);
+            auto camPos = m_camera.GetPosition();
+            swprintf_s(buf, L"Camera: (%.2f, %.2f, %.2f)", camPos.x, camPos.y, camPos.z);
+            m_hud.AddLine(buf);
+            swprintf_s(buf, L"Scene: %s", m_game.Scene().CurrentName());
+            m_hud.AddLine(buf);
+            m_hud.Render(); // 左上
+        }
+
+        // 画面中央のタイトル表示（必要なシーンだけ）
+        switch (cur)
+        {
+        case GameSceneID::Title:
+            m_hud.RenderCentered(L"START");     // Title
+            break;
+        case GameSceneID::GameOver:
+            m_hud.RenderCentered(L"GAMEOVER");  // GameOver
+            break;
+        case GameSceneID::Clear:
+            m_hud.RenderCentered(L"CLEAR");     // Clear
+            break;
+        case GameSceneID::Select:
+            // 指定がないため表示なし（必要なら m_hud.RenderCentered(L"SELECT");）
+            break;
+        default:
+            break;
+        }
+
+        // 3D は描かない（プレイヤー・オブジェクト更新/描画スキップ）
+        m_swapChain->Present(1, 0);
+        return;
+    }
+
+    // --- ★ここからPlayのみ：従来どおりプレイヤー/カメラ更新＋3D描画 ---
+
+    // 5) プレイヤー更新（移動・ジャンプ・接地）
+    m_player.Update(m_input, m_camera, m_physics, dt);
+
+    // 6) カメラ更新（TPS Orbit を優先）
+    auto playerPos = m_player.Position();
+    m_camera.UpdateOrbitMouse(m_input, &m_physics, playerPos);
+
+    // 7') シーン演出（回転/拡大/移動）を全オブジェクトに適用
+    for (auto& obj : m_objects)
+    {
+        Model* mdl = obj.GetModel();
+        if (!mdl) continue;
+
+        TransformAccum& acc = m_objAccum[&obj];
+
+        // 回転
+        const float rx = static_cast<float>(gst.rotateSpeed3[0] * dt);
+        const float ry = static_cast<float>(gst.rotateSpeed3[1] * dt);
+        const float rz = static_cast<float>(gst.rotateSpeed3[2] * dt);
+        if (gst.rotateEnable[0]) acc.rotDeg.x += DirectX::XMConvertToDegrees(rx);
+        if (gst.rotateEnable[1]) acc.rotDeg.y += DirectX::XMConvertToDegrees(ry);
+        if (gst.rotateEnable[2]) acc.rotDeg.z += DirectX::XMConvertToDegrees(rz);
+
+        // 拡大（下限クランプ）
+        if (gst.scaleEnable[0]) acc.scale.x = std::max(kMinScale, acc.scale.x + static_cast<float>(gst.scaleRate3[0] * dt));
+        if (gst.scaleEnable[1]) acc.scale.y = std::max(kMinScale, acc.scale.y + static_cast<float>(gst.scaleRate3[1] * dt));
+        if (gst.scaleEnable[2]) acc.scale.z = std::max(kMinScale, acc.scale.z + static_cast<float>(gst.scaleRate3[2] * dt));
+
+        // 平行移動（ワールド座標で直接）
+        DirectX::XMFLOAT3 p = mdl->GetPosition();
+        if (gst.moveEnable[0]) p.x += static_cast<float>(gst.moveSpeed3[0] * dt);
+        if (gst.moveEnable[1]) p.y += static_cast<float>(gst.moveSpeed3[1] * dt);
+        if (gst.moveEnable[2]) p.z += static_cast<float>(gst.moveSpeed3[2] * dt);
+        mdl->SetPosition(p);
+
+        // 累積した回転・スケールを適用
+        mdl->SetRotationEuler(acc.rotDeg);
+        mdl->SetScale(acc.scale);
+    }
+
+    // HUD 左上（FPS等）
+    {
+        wchar_t buf[256];
+        swprintf_s(buf, L"FPS: %.1f", dt > 0.0 ? (1.0 / dt) : 0.0);
+        m_hud.AddLine(buf);
+        auto camPos = m_camera.GetPosition();
+        swprintf_s(buf, L"Camera: (%.2f, %.2f, %.2f)", camPos.x, camPos.y, camPos.z);
+        m_hud.AddLine(buf);
+        auto p = m_player.Position();
+        swprintf_s(buf, L"Player: (%.2f, %.2f, %.2f)", p.x, p.y, p.z);
+        m_hud.AddLine(buf);
+        swprintf_s(buf, L"Scene: %s", m_game.Scene().CurrentName());
+        m_hud.AddLine(buf);
+        m_hud.Render();
+    }
+
+    // 8) 3D描画
+    for (auto& obj : m_objects)
+    {
+        obj.Update(m_input, static_cast<float>(dt));
+        obj.Render(m_context, m_camera);
+    }
+
+    // 9) 表示
+    m_swapChain->Present(1, 0);
+}
+
+void Direct3D::Clear()
+{
+    // Model 後始末
+    m_modelFBX.Release();
+    m_objects.clear();
+
+    // 共有リソース後始末
+    m_textures.Release();
+    m_shaderBasic.Release();
+    m_cb.Release();
+    m_states.Release();
+
+    // D3D11 後始末
+    if (m_rtv) { m_rtv->Release();       m_rtv = nullptr; }
+    if (m_swapChain) { m_swapChain->Release(); m_swapChain = nullptr; }
+    if (m_context) { m_context->Release();   m_context = nullptr; }
+    if (m_device) { m_device->Release();    m_device = nullptr; }
+    if (m_dsv) { m_dsv->Release();       m_dsv = nullptr; }
+    if (m_depthTex) { m_depthTex->Release();  m_depthTex = nullptr; }
+
+    if (m_vbFSQ) { m_vbFSQ->Release(); m_vbFSQ = nullptr; }
+    if (m_ibFSQ) { m_ibFSQ->Release(); m_ibFSQ = nullptr; }
+    m_spawner.reset();
+
+    CoUninitialize(); // COM 終了
+}
+
+bool Direct3D::CreateDeviceAndSwapChain()
+{
+    DXGI_SWAP_CHAIN_DESC sd = {};
+    sd.BufferCount = 1;
+    sd.BufferDesc.Width = m_width;
+    sd.BufferDesc.Height = m_height;
+    sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.OutputWindow = m_hWnd;
+    sd.SampleDesc.Count = 1;
+    sd.Windowed = TRUE;
+    UINT flags = 0;
+#ifdef _DEBUG
+    flags |= D3D11_CREATE_DEVICE_DEBUG;
+#endif
+    HRESULT hr = D3D11CreateDeviceAndSwapChain(
+        nullptr, D3D_DRIVER_TYPE_HARDWARE,
+        nullptr, flags,
+        nullptr, 0,
+        D3D11_SDK_VERSION,
+        &sd, &m_swapChain, &m_device,
+        nullptr, &m_context
+    );
+    return SUCCEEDED(hr) && m_device && m_context && m_swapChain;
+}
+
+bool Direct3D::CreateRenderTarget()
+{
+    ID3D11Texture2D* backBuffer = nullptr;
+    HRESULT hr = m_swapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&backBuffer);
+    if (FAILED(hr) || !backBuffer) return false;
+    hr = m_device->CreateRenderTargetView(backBuffer, nullptr, &m_rtv);
+    backBuffer->Release();
+    if (FAILED(hr) || !m_rtv) return false;
+
+    // OM に RTV をセット
+    m_context->OMSetRenderTargets(1, &m_rtv, nullptr);
+    return true;
+}
+
+void Direct3D::SetViewport()
+{
+    D3D11_VIEWPORT vp = {};
+    vp.TopLeftX = 0.0f; vp.TopLeftY = 0.0f;
+    vp.Width = static_cast<float>(m_width);
+    vp.Height = static_cast<float>(m_height);
+    vp.MinDepth = 0.0f; vp.MaxDepth = 1.0f;
+    m_context->RSSetViewports(1, &vp);
+}
+
+bool Direct3D::CreateDepthStencil()
+{
+    // DepthStencil テクスチャ
+    D3D11_TEXTURE2D_DESC dtd{};
+    dtd.Width = m_width; dtd.Height = m_height;
+    dtd.MipLevels = 1; dtd.ArraySize = 1;
+    dtd.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+    dtd.SampleDesc.Count = 1;
+    dtd.Usage = D3D11_USAGE_DEFAULT;
+    dtd.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+    HRESULT hr = m_device->CreateTexture2D(&dtd, nullptr, &m_depthTex);
+    if (FAILED(hr) || !m_depthTex) return false;
+
+    // DSV
+    D3D11_DEPTH_STENCIL_VIEW_DESC dsvd{};
+    dsvd.Format = dtd.Format;
+    dsvd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+    dsvd.Texture2D.MipSlice = 0;
+    hr = m_device->CreateDepthStencilView(m_depthTex, &dsvd, &m_dsv);
+    if (FAILED(hr) || !m_dsv) return false;
+
+    // OM に RTV+DSV をセット
+    m_context->OMSetRenderTargets(1, &m_rtv, m_dsv);
+    return true;
+}
+
+struct FSQVertex { float x, y, z; float u, v; };
+
+bool Direct3D::CreateFullScreenQuad()
+{
+    // クリップ空間 [-1,+1] の全面、左上(0,0)・右下(1,1)のUV
+    FSQVertex verts[4] = {
+        { -1.f, -1.f, 0.f, 0.f, 1.f }, // 左下
+        { -1.f,  1.f, 0.f, 0.f, 0.f }, // 左上
+        {  1.f, -1.f, 0.f, 1.f, 1.f }, // 右下
+        {  1.f,  1.f, 0.f, 1.f, 0.f }, // 右上
+    };
+    uint16_t idx[6] = { 0,1,2, 2,1,3 };
+
+    // VB
+    D3D11_BUFFER_DESC vbd = {};
+    vbd.Usage = D3D11_USAGE_DEFAULT;
+    vbd.ByteWidth = sizeof(verts);
+    vbd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    D3D11_SUBRESOURCE_DATA vinit{ verts, 0, 0 };
+    if (FAILED(m_device->CreateBuffer(&vbd, &vinit, &m_vbFSQ))) return false;
+
+    // IB
+    D3D11_BUFFER_DESC ibd = {};
+    ibd.Usage = D3D11_USAGE_DEFAULT;
+    ibd.ByteWidth = sizeof(idx);
+    ibd.BindFlags = D3D11_BIND_INDEX_BUFFER;
+    D3D11_SUBRESOURCE_DATA iinit{ idx, 0, 0 };
+    if (FAILED(m_device->CreateBuffer(&ibd, &iinit, &m_ibFSQ))) return false;
+
+    return true;
+}
+
+bool Direct3D::InitEngineObjects()
+{
+
+    // シェーダ（BasicShader.hlsl の VSTex/PSTex を ShaderProgram で）
+    if (!m_shaderBasic.Initialize(m_device, L"Shader\\BasicShader.hlsl",
+        ShaderProgram::ShaderType::BasicTextured)) return false;
+
+    // b0（WVP + World）
+    if (!m_cb.Initialize(m_device)) return false;
+
+    // テクスチャ群の読み込み
+    {
+        m_textures.Release();
+        if (!m_textures.Initialize(m_device, L"Assets\\Dirt.png"))    return false;
+        if (!m_textures.AddFromFile(m_device, L"Assets\\Stone_2.png")) return false;
+        if (!m_textures.AddFromFile(m_device, L"Assets\\Stone_1.png")) return false; // idx=2
+        if (!m_textures.AddFromFile(m_device, L"Assets\\Water.png"))    return false; // idx=3
+        if (!m_textures.AddFromFile(m_device, L"Assets\\Grass.png"))    return false; // idx=4
+
+        // フルスクリーン用
+        if (!m_shaderFSQ.Initialize(m_device, L"Shader\\FullscreenBG.hlsl",
+            ShaderProgram::ShaderType::Fullscreen)) return false;
+
+        // 既存のテクスチャ群読込の続きに、Select 背景を追加
+        if (!m_textures.AddFromFile(m_device, L"Assets\\Default_b.png")) return false;
+        m_texSelectBG = m_textures.Count() - 1;
+
+    }
+
+    // Camera
+    if (!m_camera.Initialize(Aspect())) return false;
+
+    // 物理の初期化
+    m_physics.Initialize();
+
+    // ★ AssetSpawner（登録）
+    m_spawner = std::make_unique<AssetSpawner>(m_device, &m_shaderBasic, &m_cb, &m_textures, &m_objects);
+    m_spawner->Register(L"Player", AssetSpawner::FbxAssetDesc{ L"Assets\\player_model.fbx", /*texIndex*/3 });
+    m_spawner->Register(L"Ground", AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/1 });
+    m_spawner->Register(L"Crate", AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",         /*texIndex*/2 });
+
+    // ★ 地面用ブロック（見た目=当たり）：例として原点付近に 1m 立方体を配置
+    //    以前の AddStaticAABB({-0.5,-0.5,0.0},{0.5,0.5,1.0}) は削除！
+    //    代わりにメッシュからワールド AABB を自動登録します。
+    if (m_spawner)
+    {
+       
+        // 例：地面ブロック 
+        m_spawner->SpawnObstacleFromModelBounds(
+            L"Ground",
+            /*pos*/{ 0.0f, 0.0f, 0.5f },
+            &m_physics,
+            /*scale*/{ 1,1,1 },
+            /*rot*/{ 0,0,0 },
+            /*layer*/1,
+            /*tag*/  L"Ground"
+        );
+
+
+        // 例：白いクレート（障害物）— 見た目通りの当たり
+        m_spawner->SpawnObstacleFromModelBounds(
+            L"Crate",
+            /*pos*/{ 1.0f, 1.0f, 0.5f },
+            &m_physics,
+            /*scale*/{ 1,1,1 },
+            /*rot*/{ 0,0,0 },
+            /*layer*/0,
+            /*tag*/  L"Crate"
+        );
+    }
+
+    // ★ プレイヤーのスポーン（従来どおり）
+    const PlayerSpawnConfig& cfg = m_game.PlayerSpawn();
+    if (auto* pObj = m_spawner->SpawnFBX(L"Player", cfg.position, cfg.scale, /*layer*/0, L"Player"))
+    {
+        if (Model* mdl = pObj->GetModel())
+            mdl->SetRotationEuler({ 0.0f, cfg.yawDeg, 0.0f });
+        m_player.Attach(pObj);
+        // 見た目により、微調整したければここを変更
+        m_player.SetCapsule(0.25f, 1.75f/*0.45f*/);
+        m_player.SetMoveSpeed(4.0f);
+        m_player.SetJumpSpeed(6.0f);
+    }
+
+    return true;
+}
+
+bool Direct3D::Resize(UINT width, UINT height)
+{
+    if (!m_device || !m_context || !m_swapChain) return false;
+    if (width == 0 || height == 0) return true; // 最小化対応
+
+    // 既存 RTV/DSV を解放
+    if (m_rtv) { m_rtv->Release();      m_rtv = nullptr; }
+    if (m_dsv) { m_dsv->Release();      m_dsv = nullptr; }
+    if (m_depthTex) { m_depthTex->Release(); m_depthTex = nullptr; }
+
+    m_width = static_cast<int>(width);
+    m_height = static_cast<int>(height);
+
+    HRESULT hr = m_swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+    if (FAILED(hr)) return false;
+
+    if (!CreateRenderTarget()) return false;
+    if (!CreateDepthStencil()) return false;
+    SetViewport();
+
+    // アスペクトのみ更新
+    m_camera.Initialize(Aspect()); // 透視投影の aspect を更新
+
+    return true;
+}
+
+
+
+
+//Source/DirectX/Direct3D.h
+#pragma once
+#include <d3d11.h>
+#include <DirectXMath.h>
+#include <wrl/client.h>
+#include <vector>
+#include <string>
+#include <unordered_map>
+#include <algorithm>
+#include <memory>
+
+#include "Source/DirectX/ShaderProgram.h" // 統合シェーダ
+#include "Source/DirectX/TransformCB.h"   // b0: WVP + World
+#include "Source/DirectX/Texture.h"       // SRV/Sampler 管理
+#include "Source/DirectX/Input.h"         // 入力
+#include "Source/DirectX/Camera.h"        // View/Proj
+#include "Source/DirectX/Model.h"         // FBX モデル
+#include "Source/DirectX/GameObject.h"    // 描画単位
+#include "Source/DirectX/FrameTimer.h"    // 高精度タイマー
+#include "Source/DirectX/SimpleHUD.h"     // GDI HUD
+#include "Source/DirectX/RenderStateMG.h" // ステート群
+#include "Source/DirectX/PhysicsWorld.h"  // 簡易物理
+#include "Source/DirectX/Animator.h"      // 予備（将来スキン再生用）
+
+// Game 側
+#include "Source/Game/GameApp.h"
+#include "Source/Game/GameSceneID.h"
+#include "Source/Game/AssetSpawner.h"     // 三役集約
+#include "Source/Game/Player.h"
+#include "Source/Game/Gravity.h"
+
+//==================================================
+// Direct3D
+// 役割：D3D11 の初期化/フレーム描画/後始末
+// 変更点：
+//  - Shader は ShaderProgram に一本化
+//  - Model は FBX 専用（SkinnedModel は撤去）
+//  - 資産生成は AssetSpawner に集約
+//  - 既報：Camera は自前で Orbit/Free を持つ、BonesCB/Quad は撤去済み
+//==================================================
+class Direct3D
+{
+public:
+    Direct3D() = default;
+    ~Direct3D() { Clear(); }
+
+    bool Initialize(HWND hWnd, int width = 1080, int height = 720);
+    void RenderFrame();
+    void Clear();
+    bool Resize(UINT width, UINT height);
+
+    void OnMouseMessage(UINT msg, WPARAM wParam, LPARAM lParam)
+    {
+        m_input.OnMouseMessage(msg, wParam, lParam);
+    }
+
+    GameApp& SceneApp() { return m_game; }
+
+private:
+    // --- D3D11 コア ---
+    HWND m_hWnd = nullptr;
+    int  m_width = 1080;
+    int  m_height = 720;
+    ID3D11Device* m_device = nullptr;
+    ID3D11DeviceContext* m_context = nullptr;
+    IDXGISwapChain* m_swapChain = nullptr;
+    ID3D11RenderTargetView* m_rtv = nullptr;
+
+    ID3D11Buffer* m_vbFSQ = nullptr;
+    ID3D11Buffer* m_ibFSQ = nullptr;
+
+    // 深度ステンシル
+    ID3D11Texture2D* m_depthTex = nullptr;
+    ID3D11DepthStencilView* m_dsv = nullptr;
+
+    // エンジン要素
+    Texture       m_textures;
+    ShaderProgram m_shaderBasic;  // BasicShader.hlsl（VSTex/PSTex）
+    TransformCB   m_cb;           // b0: WVP + World
+    Input         m_input;
+    Camera        m_camera;
+    FrameTimer    m_timer;
+    SimpleHUD     m_hud;
+    PhysicsWorld  m_physics;
+    RenderStateMG m_states;
+    ShaderProgram m_shaderFSQ;    // 背景用
+
+    // モデル（FBX のみ）
+    Model m_modelFBX;
+
+    // GameObject 群
+    std::vector<GameObject> m_objects;
+
+    // シーン
+    int     Image = 0;
+    GameApp m_game;
+
+    int m_texSelectBG = -1;
+
+    // 資産登録・生成（集約）
+    std::unique_ptr<AssetSpawner> m_spawner;
+    Player                        m_player;
+
+    // D3D 初期化ヘルパ
+    bool CreateDeviceAndSwapChain();
+    bool CreateRenderTarget();
+    void SetViewport();
+    bool CreateDepthStencil();
+    bool CreateFullScreenQuad();
+
+    // シェーダ/CB/テクスチャ/モデル等の初期化
+    bool InitEngineObjects();
+
+    // アスペクト比
+    float Aspect() const { return static_cast<float>(m_width) / static_cast<float>(m_height); }
+
+    // 累積 Transform（シーンの演出を全オブジェクトへ）
+    struct TransformAccum {
+        DirectX::XMFLOAT3 rotDeg{ 0.0f, 0.0f, 0.0f };
+        DirectX::XMFLOAT3 scale{ 1.0f, 1.0f, 1.0f };
+    };
+    std::unordered_map<GameObject*, TransformAccum> m_objAccum;
+    static constexpr float kMinScale = 0.001f; // 縮退防止
+
+};
+
+
+
+
+
+//Source/DirectX/FBX.cpp
+#include "Source/DirectX/FBX.h"
+#include <windows.h>
+#include <vector>
+#undef max
+#undef min
+using namespace DirectX;
+
+// デバッグ出力
+static void DBG(const wchar_t* msg) { OutputDebugStringW(msg); }
+
+// 頂点型（TexShader 用に合わせる）
+struct FBXVertex {
+    XMFLOAT3 pos;
+    XMFLOAT2 uv;
+    XMFLOAT3 nrm;
+    XMFLOAT4 tan;
+};
+
+std::string FBX::WideToUtf8(const wchar_t* ws)
+{
+    if (!ws) return {};
+    int len = ::WideCharToMultiByte(CP_UTF8, 0, ws, -1, nullptr, 0, nullptr, nullptr);
+    if (len <= 1) return {};
+    std::string out(len - 1, '\0');
+    ::WideCharToMultiByte(CP_UTF8, 0, ws, -1, out.data(), len, nullptr, nullptr);
+    return out;
+}
+
+std::wstring FBX::Utf8ToWide(const char* s)
+{
+    if (!s) return {};
+    int len = ::MultiByteToWideChar(CP_UTF8, 0, s, -1, nullptr, 0);
+    if (len <= 1) return {};
+    std::wstring out(len - 1, L'\0');
+    ::MultiByteToWideChar(CP_UTF8, 0, s, -1, out.data(), len);
+    return out;
+}
+
+bool FBX::Initialize()
+{
+    Release();
+    m_manager = FbxManager::Create();
+    if (!m_manager) { DBG(L"[FBX] FbxManager::Create failed.\n"); return false; }
+    FbxIOSettings* ios = FbxIOSettings::Create(m_manager, IOSROOT);
+    m_manager->SetIOSettings(ios);
+    m_scene = FbxScene::Create(m_manager, "Scene");
+    if (!m_scene) { DBG(L"[FBX] FbxScene::Create failed.\n"); return false; }
+    return true;
+}
+
+// 先頭 Mesh を探す
+static FbxMesh* FindFirstMesh(FbxNode* node)
+{
+    if (!node) return nullptr;
+    FbxNodeAttribute* attr = node->GetNodeAttribute();
+    if (attr && attr->GetAttributeType() == FbxNodeAttribute::eMesh)
+        return static_cast<FbxMesh*>(attr);
+    const int childCount = node->GetChildCount();
+    for (int i = 0; i < childCount; ++i)
+        if (auto* m = FindFirstMesh(node->GetChild(i))) return m;
+    return nullptr;
+}
+
+bool FBX::LoadMesh(ID3D11Device* device, const wchar_t* fbxPath)
+{
+    if (!m_manager || !m_scene) { DBG(L"[FBX] Manager/Scene not initialized.\n"); return false; }
+    if (!device || !fbxPath) { DBG(L"[FBX] Invalid device or path.\n"); return false; }
+
+    // Import
+    FbxImporter* importer = FbxImporter::Create(m_manager, "");
+    std::string pathUtf8 = WideToUtf8(fbxPath);
+    if (!importer->Initialize(pathUtf8.c_str(), -1, m_manager->GetIOSettings()))
+    {
+        DBG(L"[FBX] Importer Initialize failed.\n"); importer->Destroy(); return false;
+    }
+    if (!importer->Import(m_scene))
+    {
+        DBG(L"[FBX] Import failed.\n"); importer->Destroy(); return false;
+    }
+    importer->Destroy();
+
+    // DirectX 変換（左手/センチ）、三角形化
+    FbxAxisSystem::DirectX.ConvertScene(m_scene);
+    FbxSystemUnit::cm.ConvertScene(m_scene);
+    FbxGeometryConverter converter(m_manager);
+    if (!converter.Triangulate(m_scene, true))
+    {
+        DBG(L"[FBX] Triangulate failed.\n"); return false;
+    }
+
+    // 先頭 Mesh
+    FbxNode* root = m_scene->GetRootNode();
+    FbxMesh* mesh = FindFirstMesh(root);
+    if (!mesh) { DBG(L"[FBX] No mesh found.\n"); return false; }
+
+    // 法線・UV
+    if (!mesh->GetElementNormal())
+        if (!mesh->GenerateNormals(true, true))
+        {
+            DBG(L"[FBX] GenerateNormals failed.\n"); return false;
+        }
+
+    FbxString uvSetName;
+    { FbxStringList uvSets; mesh->GetUVSetNames(uvSets); if (uvSets.GetCount() > 0) uvSetName = uvSets[0]; }
+
+    // Diffuse テクスチャ最初のパス
+    m_firstTexturePath.clear();
+    {
+        const int matCount = mesh->GetNode() ? mesh->GetNode()->GetMaterialCount() : 0;
+        for (int m = 0; m < matCount; ++m)
+        {
+            FbxSurfaceMaterial* mat = mesh->GetNode()->GetMaterial(m);
+            if (!mat) continue;
+            FbxProperty prop = mat->FindProperty(FbxSurfaceMaterial::sDiffuse);
+            const int texCount = prop.GetSrcObjectCount<FbxFileTexture>();
+            for (int t = 0; t < texCount; ++t)
+            {
+                if (auto* tex = prop.GetSrcObject<FbxFileTexture>(t))
+                {
+                    const char* file = tex->GetFileName();
+                    if (file && file[0]) { m_firstTexturePath = Utf8ToWide(file); break; }
+                }
+            }
+            if (!m_firstTexturePath.empty()) break;
+        }
+    }
+
+    // 頂点/インデックス
+    std::vector<FBXVertex> vertices;
+    std::vector<uint32_t>  indices;
+
+    FbxVector4* ctrlPoints = mesh->GetControlPoints();
+    const int ctrlCount = mesh->GetControlPointsCount();
+    const int polyCount = mesh->GetPolygonCount();
+    FbxNode* meshNode = mesh->GetNode();
+    FbxAMatrix global = meshNode ? meshNode->EvaluateGlobalTransform() : FbxAMatrix();
+
+    FbxLayerElementNormal* normals = mesh->GetElementNormal();
+    FbxLayerElement::EMappingMode nrmMap = normals ? normals->GetMappingMode() : FbxLayerElement::eByPolygonVertex;
+    FbxLayerElement::EReferenceMode nrmRef = normals ? normals->GetReferenceMode() : FbxLayerElement::eDirect;
+
+    // ★ ローカル AABB 初期化
+    XMFLOAT3 bmin{ +FLT_MAX, +FLT_MAX, +FLT_MAX };
+    XMFLOAT3 bmax{ -FLT_MAX, -FLT_MAX, -FLT_MAX };
+
+    for (int p = 0; p < polyCount; ++p)
+    {
+        const int vertCount = mesh->GetPolygonSize(p);
+        for (int v = 0; v < vertCount; ++v)
+        {
+            const int cpIndex = mesh->GetPolygonVertex(p, v);
+            if (cpIndex < 0 || cpIndex >= ctrlCount) continue;
+
+            FbxVector4 pos4 = ctrlPoints[cpIndex];
+            pos4 = global.MultT(pos4); // ノードのグローバル変換を適用（ローカル空間≒ここでの空間）
+
+            FbxVector2 uv{ 0.0, 0.0 }; bool unmapped = false;
+            if (uvSetName.GetLen() > 0) mesh->GetPolygonVertexUV(p, v, uvSetName, uv, unmapped);
+
+            FbxVector4 n{}; // 法線
+            if (normals)
+            {
+                int nIndex = 0;
+                if (nrmMap == FbxLayerElement::eByPolygonVertex) nIndex = mesh->GetPolygonVertexIndex(p) + v;
+                else if (nrmMap == FbxLayerElement::eByControlPoint) nIndex = cpIndex;
+                if (nrmRef == FbxLayerElement::eDirect) n = normals->GetDirectArray().GetAt(nIndex);
+                else { int id = normals->GetIndexArray().GetAt(nIndex); n = normals->GetDirectArray().GetAt(id); }
+            }
+
+            FBXVertex vx;
+            vx.pos = XMFLOAT3((float)pos4[0], (float)pos4[1], (float)pos4[2]);
+            vx.uv = XMFLOAT2((float)uv[0], 1.0f - (float)uv[1]);
+            vx.nrm = XMFLOAT3((float)n[0], (float)n[1], (float)n[2]);
+            vx.tan = XMFLOAT4(0, 0, 0, 1);
+
+            // ★ AABB 更新
+            bmin.x = std::min(bmin.x, vx.pos.x);
+            bmin.y = std::min(bmin.y, vx.pos.y);
+            bmin.z = std::min(bmin.z, vx.pos.z);
+            bmax.x = std::max(bmax.x, vx.pos.x);
+            bmax.y = std::max(bmax.y, vx.pos.y);
+            bmax.z = std::max(bmax.z, vx.pos.z);
+
+            vertices.push_back(vx);
+            indices.push_back((uint32_t)indices.size());
+        }
+    }
+
+    // ★ ローカル AABB を保存
+    m_localMin = bmin; m_localMax = bmax;
+
+    // 簡易タンジェント（省略：既存実装があれば流用）
+
+    // D3D VB/IB
+    {
+        D3D11_BUFFER_DESC bd{};
+        bd.Usage = D3D11_USAGE_DEFAULT;
+        bd.ByteWidth = (UINT)(vertices.size() * sizeof(FBXVertex));
+        bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+        D3D11_SUBRESOURCE_DATA init{ vertices.data(), 0, 0 };
+        if (m_vb) { m_vb->Release(); m_vb = nullptr; }
+        HRESULT hr = device->CreateBuffer(&bd, &init, &m_vb);
+        if (FAILED(hr) || !m_vb) { DBG(L"[FBX] CreateBuffer(VB) failed.\n"); return false; }
+    }
+    {
+        D3D11_BUFFER_DESC bd{};
+        bd.Usage = D3D11_USAGE_DEFAULT;
+        bd.ByteWidth = (UINT)(indices.size() * sizeof(uint32_t));
+        bd.BindFlags = D3D11_BIND_INDEX_BUFFER;
+        D3D11_SUBRESOURCE_DATA init{ indices.data(), 0, 0 };
+        if (m_ib) { m_ib->Release(); m_ib = nullptr; }
+        HRESULT hr = device->CreateBuffer(&bd, &init, &m_ib);
+        if (FAILED(hr) || !m_ib) { DBG(L"[FBX] CreateBuffer(IB) failed.\n"); return false; }
+    }
+
+    m_indexCount = (UINT)indices.size();
+    return true;
+}
+
+void FBX::Draw(ID3D11DeviceContext* ctx) const
+{
+    if (!ctx || !m_vb || !m_ib || m_indexCount == 0) return;
+    UINT stride = sizeof(FBXVertex), offset = 0;
+    ctx->IASetVertexBuffers(0, 1, &m_vb, &stride, &offset);
+    ctx->IASetIndexBuffer(m_ib, DXGI_FORMAT_R32_UINT, 0);
+    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    ctx->DrawIndexed(m_indexCount, 0, 0);
+}
+
+void FBX::Release()
+{
+    if (m_vb) { m_vb->Release(); m_vb = nullptr; }
+    if (m_ib) { m_ib->Release(); m_ib = nullptr; }
+    m_indexCount = 0;
+    if (m_scene) { m_scene->Destroy();   m_scene = nullptr; }
+    if (m_manager) { m_manager->Destroy(); m_manager = nullptr; }
+    m_firstTexturePath.clear();
+    m_localMin = { 0,0,0 };
+    m_localMax = { 0,0,0 };
+}
+
+
+
+
+
+//Source/DirectX/FBX.h
+#pragma once
+#include <d3d11.h>
+#include <DirectXMath.h>
+#include <string>
+#include <fbxsdk.h>
+
+//==================================================
+// FBX
+// 役割：FBX ファイルからメッシュ（POSITION+TEXCOORD+NORMAL+TANGENT）を読み込み、VB/IB を作成。
+// 変更点：読み込み時に「ローカル座標系のバウンディングボックス（min/max）」を記録し、
+//         GetLocalBounds で取得できるようにした。
+//==================================================
+class FBX
+{
+public:
+    FBX() = default;
+    ~FBX() { Release(); }
+
+    bool Initialize();
+    bool LoadMesh(ID3D11Device* device, const wchar_t* fbxPath);
+
+    void Draw(ID3D11DeviceContext* ctx) const;
+    void Release();
+
+    std::wstring GetFirstDiffuseTexturePath() const { return m_firstTexturePath; }
+    UINT GetIndexCount() const { return m_indexCount; }
+
+    // ★ 追加：ローカル AABB（メッシュ座標系）の取得
+    void GetLocalBounds(DirectX::XMFLOAT3& outMin, DirectX::XMFLOAT3& outMax) const
+    {
+        outMin = m_localMin; outMax = m_localMax;
+    }
+
+private:
+    static std::string  WideToUtf8(const wchar_t* ws);
+    static std::wstring Utf8ToWide(const char* s);
+
+    // FBX SDK
+    FbxManager* m_manager = nullptr;
+    FbxScene* m_scene = nullptr;
+
+    // D3D リソース
+    ID3D11Buffer* m_vb = nullptr;
+    ID3D11Buffer* m_ib = nullptr;
+    UINT          m_indexCount = 0;
+
+    // 最初の Diffuse テクスチャパス
+    std::wstring m_firstTexturePath;
+
+    // ★ 追加：ローカル AABB（LoadMesh 時に頂点を走査して更新）
+    DirectX::XMFLOAT3 m_localMin{ 0,0,0 };
+    DirectX::XMFLOAT3 m_localMax{ 0,0,0 };
+};
+
+
+
+
+
+//Source/DirectX/FrameTimer.cpp
+#include "Source/DirectX/FrameTimer.h"
+FrameTimer::FrameTimer()
+{
+    LARGE_INTEGER freq{};
+    QueryPerformanceFrequency(&freq);
+    m_frequency = freq.QuadPart;
+    QueryPerformanceCounter(&m_prev);
+}
+void FrameTimer::Tick()
+{
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    const LONGLONG diff = now.QuadPart - m_prev.QuadPart;
+    m_deltaTime = static_cast<double>(diff) / static_cast<double>(m_frequency);
+    m_prev = now;
+
+    // 異常に長いフレーム（デバッグブレーク等）をキャップ
+    const double kMaxStep = 0.25; // 250ms (4FPS相当)
+    if (m_deltaTime > kMaxStep) m_deltaTime = kMaxStep;
+    if (m_deltaTime < 0.0)      m_deltaTime = 0.0;
+}
+
+
+
+
+
+//Source/DirectX/FrameTimer.h
+#pragma once
+#include <windows.h>
+
+// フレーム毎の経過秒数（deltaTime）を計測する高精度タイマー
+class FrameTimer
+{
+public:
+    FrameTimer();
+
+    // 1フレーム分の更新：前回時刻との差をとって秒に変換
+    void Tick();
+
+    // 今フレームのデルタ秒（double, 秒）
+    double DeltaSeconds() const { return m_deltaTime; }
+
+private:
+    LARGE_INTEGER m_prev{};
+    LONGLONG      m_frequency = 1;
+    double        m_deltaTime = 0.0;
+};
+
+
+
+
+
+//Source/DirectX/GameObject.cpp
+#include "Source/DirectX/GameObject.h"
+using namespace DirectX;
+
+bool GameObject::Initialize(Model* model)
+{
+    if (!model) return false;
+    m_model = model;
+    m_enabled = true;
+    m_angleDegZ = 0.0f;
+    m_layer = 0;
+    m_tag.clear();
+    return true;
+}
+
+void GameObject::SetPosition(const XMFLOAT3& p)
+{
+    if (m_model) m_model->SetPosition(p);
+}
+
+void GameObject::SetRotationEuler(const XMFLOAT3& rDegXYZ)
+{
+    if (m_model) m_model->SetRotationEuler(rDegXYZ);
+    // 角度蓄積も同期（Zのみ）
+    m_angleDegZ = rDegXYZ.z;
+}
+
+void GameObject::SetScale(const XMFLOAT3& s)
+{
+    if (m_model) m_model->SetScale(s);
+}
+
+void GameObject::AddRotationZRad(float rad)
+{
+    m_angleDegZ += XMConvertToDegrees(rad);
+    if (m_model)
+        m_model->SetRotationEuler({ 0.0f, 0.0f, m_angleDegZ });
+}
+
+void GameObject::AddRotationZDeg(float deg)
+{
+    m_angleDegZ += deg;
+    if (m_model)
+        m_model->SetRotationEuler({ 0.0f, 0.0f, m_angleDegZ });
+}
+
+void GameObject::Update(const Input& /*input*/, float /*deltaTime*/)
+{
+    // 必要なら入力に応じた移動/回転/スケール変更などをここに追加
+    // 例：キーで位置変更・ボタンで拡大など
+}
+
+void GameObject::Render(ID3D11DeviceContext* ctx, const Camera& cam)
+{
+    if (!m_enabled || !m_model) return;
+    m_model->Render(ctx, cam);
+}
+
+
+
+
+
+//Source/DirectX/GameObject.h
+#pragma once
+#include <string>
+#include <vector>
+#include <d3d11.h>
+#include <DirectXMath.h>
+#include "Source/DirectX/Model.h"
+#include "Source/DirectX/Camera.h"
+#include "Source/DirectX/Input.h"
+
+//==================================================
+// GameObject
+// 役割：1つの「見た目」を持つ描画単位（Model参照）
+// ・Transform（位置/回転/スケール）は Model 側に委譲
+// ・Updateで挙動（入力に応じたサイズ変更など）を加え、Renderで描画
+// ・Z軸回転の加算 API を用意（Scene の rotateSpeed を渡す用途）
+//==================================================
+class GameObject
+{
+public:
+    GameObject() = default;
+    ~GameObject() = default;
+
+    // 初期化：描画対象モデルの参照を設定
+    bool Initialize(Model* model);
+
+    // オブジェクト名
+    void SetName(const std::wstring& name) { m_name = name; }
+    const std::wstring& GetName() const { return m_name; }
+
+    // タグ文字列
+    void SetTag(const std::wstring& tag) { m_tag = tag; }
+    const std::wstring& GetTag() const { return m_tag; }
+
+    // レイヤ番号
+    void SetLayer(int layer) { m_layer = layer; }
+    int  GetLayer() const { return m_layer; }
+
+    // 有効フラグ
+    void SetEnabled(bool enabled) { m_enabled = enabled; }
+    bool IsEnabled() const { return m_enabled; }
+
+
+    // Model参照（必要なら直接アクセス）
+    Model* GetModel() { return m_model; }
+
+    // 変換ヘルパー（Model へ委譲）
+    void SetPosition(const DirectX::XMFLOAT3& p);
+    void SetRotationEuler(const DirectX::XMFLOAT3& rDegXYZ);
+    void SetScale(const DirectX::XMFLOAT3& s);
+
+    // Z回転の加算（ラジアン/度）
+    void AddRotationZRad(float rad); // radをdegへ変換して内部角度に加算
+    void AddRotationZDeg(float deg); // 度数法の加算
+
+    // 毎フレームの更新（必要なら入力に応じた挙動を追加）
+    void Update(const Input& input, float deltaTime);
+
+    // 描画
+    void Render(ID3D11DeviceContext* ctx, const Camera& cam);
+
+private:
+    std::wstring m_name;        // オブジェクト名
+    std::wstring m_tag;         // タグ文字列（フィルタ用）
+    int          m_layer = 0;   // レイヤ番号（描画順等で使用予定）
+    bool m_enabled = true;      // 有効/無効
+
+    Model* m_model = nullptr;   // 参照（所有しない）
+    float m_angleDegZ = 0.0f;   // Z軸角度の蓄積（度）
+};
+
+
+
+
+
+//Source/DirectX/Input.cpp
+#include "Source/DirectX/Input.h"
+#include <windowsx.h> 
+#include <cstring>
+
+//==================================================
+// Input 実装
+// ・GetKeyboardState で 256 キーの最上位ビットが押下状態
+// ・Pressed/Released を算出し、ラップ関数で利用
+//==================================================
+bool Input::Initialize(HWND hwnd)
+{
+    m_hwnd = hwnd;
+    ClearAll();
+    return true;
+}
+
+void Input::ClearAll()
+{
+    // キーボード
+    m_curr.fill(0);
+    m_prev.fill(0);
+    m_pressed.fill(0);
+    m_released.fill(0);
+
+    // マウス（ボタン）
+    m_mouseBtnCurr.fill(0);
+    m_mouseBtnPrev.fill(0);
+    m_mouseBtnPressed.fill(0);
+    m_mouseBtnReleased.fill(0);
+
+    // マウス（座標・デルタ）
+    m_mousePos = { 0,0 };
+    m_mousePrev = { 0,0 };
+    m_mouseDelta = { 0,0 };
+
+    // ホイール
+    m_wheelDelta = 0;
+
+}
+
+void Input::Update()
+{
+    // 直前状態を保存
+    m_prev = m_curr;
+
+    BYTE keys[256];
+    if (::GetKeyboardState(keys))
+    {
+        for (int i = 0; i < 256; ++i)
+        {
+            // 最上位ビットが 1 なら押下状態
+            m_curr[i] = (keys[i] & 0x80) ? 1 : 0;
+        }
+    }
+
+    // 押し/離しイベントの更新
+    for (int i = 0; i < 256; ++i)
+    {
+        m_pressed[i] = (m_curr[i] && !m_prev[i]) ? 1 : 0; // 今フレームで押された
+        m_released[i] = (!m_curr[i] && m_prev[i]) ? 1 : 0; // 今フレームで離された
+    }
+
+    // Mouse 更新（押下/離し）
+    for (int i = 0; i < 3; ++i)
+    {
+        m_mouseBtnPressed[i] = (m_mouseBtnCurr[i] && !m_mouseBtnPrev[i]) ? 1 : 0;
+        m_mouseBtnReleased[i] = (!m_mouseBtnCurr[i] && m_mouseBtnPrev[i]) ? 1 : 0;
+    }
+    m_mouseBtnPrev = m_mouseBtnCurr;
+}
+
+bool Input::IsKey(int vk) const { return m_curr[vk] != 0; }
+bool Input::IsKeyUp(int vk) const { return m_pressed[vk] != 0; }
+bool Input::IsKeyDown(int vk) const { return m_released[vk] != 0; }
+bool Input::QuitRequested() const { return IsKeyUp(VK_ESCAPE); }
+
+bool Input::RotateLeft()  const { return IsKey(VK_LEFT) || IsKey('A'); }
+bool Input::RotateRight() const { return IsKey(VK_RIGHT) || IsKey('D'); }
+bool Input::ScaleUp()     const { return IsKey(VK_UP) || IsKey('W'); }
+bool Input::ScaleDown()   const { return IsKey(VK_DOWN) || IsKey('S'); }
+
+
+//==================================================
+// マウスメッセージ受理（WndProc → Direct3D → Input）
+//==================================================
+void Input::OnMouseMessage(UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    switch (msg)
+    {
+    case WM_LBUTTONDOWN: m_mouseBtnCurr[(int)MouseButton::Left] = 1;  break;
+    case WM_LBUTTONUP:   m_mouseBtnCurr[(int)MouseButton::Left] = 0;  break;
+    case WM_RBUTTONDOWN: m_mouseBtnCurr[(int)MouseButton::Right] = 1; break;
+    case WM_RBUTTONUP:   m_mouseBtnCurr[(int)MouseButton::Right] = 0; break;
+    case WM_MBUTTONDOWN: m_mouseBtnCurr[(int)MouseButton::Middle] = 1; break;
+    case WM_MBUTTONUP:   m_mouseBtnCurr[(int)MouseButton::Middle] = 0; break;
+
+    case WM_MOUSEMOVE:
+    {
+        // クライアント座標の x,y を取得
+        POINT p{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        // 移動量 = 今回 - 前回
+        m_mouseDelta.x = p.x - m_mousePos.x;
+        m_mouseDelta.y = p.y - m_mousePos.y;
+        m_mousePrev = m_mousePos;
+        m_mousePos = p;
+        break;
+    }
+    case WM_MOUSEWHEEL:
+    {
+        // 120 で 1 ノッチ：積算（フレームの Update でリセットしない運用例）
+        const short delta = GET_WHEEL_DELTA_WPARAM(wParam);
+        m_wheelDelta += (int)delta;
+        break;
+    }
+    default: break;
+    }
+}
+
+
+
+
+
+//Source/DirectX/Input.h
+#pragma once
+#include <windows.h>
+#include <array>
+
+//==================================================
+// Input
+// 役割：キーボード入力（GetKeyboardState）を簡易ラップ
+// ・IsKey     ：現在押されている
+// ・IsKeyUp   ：今フレームで押された（Pressed）
+// ・IsKeyDown ：今フレームで離された（Released）
+// ・Mouse：左/右/中ボタン・カーソル座標・フレーム間の移動量・ホイール
+// ・QuitRequested：ESC で終了要求
+//==================================================
+class Input
+{
+public:
+    Input() = default;
+    ~Input() = default;
+
+    bool Initialize(HWND hwnd);
+    void Update();
+
+    // - キーボード -
+    bool IsKey(int vk) const;      // 現在押されている
+    bool IsKeyUp(int vk) const;    // 今フレームで押された（Pressed）
+    bool IsKeyDown(int vk) const;  // 今フレームで離された（Released）
+    bool QuitRequested() const;    // ESC
+
+    // 代表的な操作ラップ（お好みで増やせる）
+    bool RotateLeft()  const; // ← または 'A'
+    bool RotateRight() const; // → または 'D'
+    bool ScaleUp()     const; // ↑ または 'W'
+    bool ScaleDown()   const; // ↓ または 'S'
+
+    // - マウス -
+    enum class MouseButton { Left = 0, Right = 1, Middle = 2 };
+
+    // ボタン状態
+    bool IsMouse(MouseButton b)     const { return m_mouseBtnCurr[(int)b] != 0; }
+    bool IsMouseUp(MouseButton b)   const { return m_mouseBtnPressed[(int)b] != 0; }
+    bool IsMouseDown(MouseButton b) const { return m_mouseBtnReleased[(int)b] != 0; }
+
+    // 位置・移動量（クライアント座標）
+    POINT MousePos()   const { return m_mousePos; }
+    POINT MouseDelta() const { return m_mouseDelta; }
+
+    // ホイール（今フレームの合計デルタ：120単位が1ノッチ）
+    int   WheelDelta() const { return m_wheelDelta; }
+    void  ClearWheel() { m_wheelDelta = 0; } // フレーム終端でクリア用
+
+    // WndProc から呼ぶ（マウスメッセージの受け口）
+    void OnMouseMessage(UINT msg, WPARAM wParam, LPARAM lParam);
+
+private:
+    HWND m_hwnd = nullptr;
+
+    // - Keyboard -
+    std::array<uint8_t, 256> m_curr{};     // 現在のキー状態（最上位ビット：押下）
+    std::array<uint8_t, 256> m_prev{};     // 前フレームのキー状態
+    std::array<uint8_t, 256> m_pressed{};  // 今フレームで押された
+    std::array<uint8_t, 256> m_released{}; // 今フレームで離された
+
+    void ClearAll();
+
+    // - Mouse -
+    std::array<uint8_t, 3> m_mouseBtnCurr{};     // L/R/M
+    std::array<uint8_t, 3> m_mouseBtnPrev{};
+    std::array<uint8_t, 3> m_mouseBtnPressed{};
+    std::array<uint8_t, 3> m_mouseBtnReleased{};
+
+    POINT m_mousePos{ 0, 0 };
+    POINT m_mousePrev{ 0, 0 };
+    POINT m_mouseDelta{ 0, 0 };
+
+    int   m_wheelDelta{ 0 };  // 今フレーム合計（複数回の WM_MOUSEWHEEL を加算）
+};
+
+
+
+
+
+//Source/DirectX/Material.h
+#pragma once
+#include <d3d11.h>
+
+//==================================================
+// Material
+// 役割：ピクセルシェーダ（PS）へ渡すテクスチャ（SRV）とサンプラのペア
+// ・既存の Texture（WIC読み込み + SRV/Sampler管理）と併用できます
+// ・PSへバインドする簡易ラッパ
+//==================================================
+struct Material {
+    ID3D11ShaderResourceView* srv = nullptr; // t0
+    ID3D11SamplerState* sampler = nullptr; // s0
+
+    // PSへバインド
+    void BindPS(ID3D11DeviceContext* ctx, UINT slot = 0) const {
+        if (!ctx) return;
+        if (srv)     ctx->PSSetShaderResources(slot, 1, &srv);
+        if (sampler) ctx->PSSetSamplers(slot, 1, &sampler);
+    }
+};
+
+
+
+
+
+//Source/DirectX/Model.cpp
+#include "Source/DirectX/Model.h"
+#undef max
+#undef min
+using namespace DirectX;
+
+bool Model::Initialize(ID3D11Device* device, ShaderProgram* shader, TransformCB* transformCB)
+{
+    if (!device || !shader || !transformCB) return false;
+    m_shader = shader;
+    m_cb = transformCB;
+    m_pos = { 0,0,0 }; m_rotDeg = { 0,0,0 }; m_scale = { 1,1,1 };
+    m_texMgr = nullptr; m_texIndex = -1; m_srv = nullptr; m_sampler = nullptr;
+    m_fbxLoaded = false;
+    m_localMin = { 0,0,0 }; m_localMax = { 0,0,0 };
+    return true;
+}
+
+bool Model::LoadFBX(ID3D11Device* device, const wchar_t* fbxPath)
+{
+    m_fbxLoaded = false;
+    if (!m_fbx.Initialize()) return false;
+    if (!m_fbx.LoadMesh(device, fbxPath)) return false;
+    m_fbx.GetLocalBounds(m_localMin, m_localMax); // ★ ローカル AABB を保持
+    m_fbxLoaded = true;
+    return true;
+}
+
+void Model::SetTexture(Texture* textureMgr, int activeIndex)
+{
+    m_texMgr = textureMgr; m_texIndex = activeIndex; m_srv = nullptr; m_sampler = nullptr;
+}
+
+void Model::SetSRVSampler(ID3D11ShaderResourceView* srv, ID3D11SamplerState* sampler)
+{
+    m_srv = srv; m_sampler = sampler; m_texMgr = nullptr; m_texIndex = -1;
+}
+
+void Model::SetPosition(const XMFLOAT3& p) { m_pos = p; }
+void Model::SetRotationEuler(const XMFLOAT3& r) { m_rotDeg = r; }
+void Model::SetScale(const XMFLOAT3& s) { m_scale = s; }
+
+XMMATRIX Model::BuildWorld() const
+{
+    XMMATRIX T = XMMatrixTranslation(m_pos.x, m_pos.y, m_pos.z);
+    XMMATRIX Rx = XMMatrixRotationX(XMConvertToRadians(m_rotDeg.x));
+    XMMATRIX Ry = XMMatrixRotationY(XMConvertToRadians(m_rotDeg.y));
+    XMMATRIX Rz = XMMatrixRotationZ(XMConvertToRadians(m_rotDeg.z));
+    XMMATRIX S = XMMatrixScaling(m_scale.x, m_scale.y, m_scale.z);
+    return S * (Rz * Ry * Rx) * T;
+}
+
+void Model::BindTexturePS(ID3D11DeviceContext* ctx) const
+{
+    if (!ctx) return;
+    if (m_srv || m_sampler)
+    {
+        ID3D11ShaderResourceView* srv = m_srv;
+        ID3D11SamplerState* smp = m_sampler;
+        if (srv) ctx->PSSetShaderResources(0, 1, &srv);
+        if (smp) ctx->PSSetSamplers(0, 1, &smp);
+        return;
+    }
+    if (m_texMgr && m_texIndex >= 0)
+    {
+        const_cast<Texture*>(m_texMgr)->SetActive(m_texIndex);
+        m_texMgr->BindPS(ctx, 0);
+    }
+}
+
+void Model::Render(ID3D11DeviceContext* ctx, const Camera& cam)
+{
+    if (!ctx || !m_shader || !m_cb) return;
+
+    m_shader->Set(ctx);
+
+    XMMATRIX world = BuildWorld();
+    XMMATRIX view = cam.GetView();
+    XMMATRIX proj = cam.GetProj();
+    XMMATRIX wvp = world * view * proj;
+    m_cb->Update(ctx, wvp, world);
+    m_cb->BindVS(ctx); // b0
+
+    BindTexturePS(ctx);
+
+    if (m_fbxLoaded) m_fbx.Draw(ctx);
+}
+
+// ★ 追加：ワールド AABB（回転込み）
+void Model::ComputeWorldAABB(AABB& out) const
+{
+    // ローカル AABB の 8 コーナーを列挙
+    const float xmin = m_localMin.x, ymin = m_localMin.y, zmin = m_localMin.z;
+    const float xmax = m_localMax.x, ymax = m_localMax.y, zmax = m_localMax.z;
+
+    const XMVECTOR corners[8] = {
+        XMVectorSet(xmin, ymin, zmin, 1), XMVectorSet(xmax, ymin, zmin, 1),
+        XMVectorSet(xmin, ymax, zmin, 1), XMVectorSet(xmax, ymax, zmin, 1),
+        XMVectorSet(xmin, ymin, zmax, 1), XMVectorSet(xmax, ymin, zmax, 1),
+        XMVectorSet(xmin, ymax, zmax, 1), XMVectorSet(xmax, ymax, zmax, 1),
+    };
+
+    XMMATRIX W = BuildWorld();
+    XMFLOAT3 bmin{ +FLT_MAX, +FLT_MAX, +FLT_MAX };
+    XMFLOAT3 bmax{ -FLT_MAX, -FLT_MAX, -FLT_MAX };
+
+    for (int i = 0; i < 8; ++i)
+    {
+        XMVECTOR w = XMVector3TransformCoord(corners[i], W);
+        XMFLOAT3 p; XMStoreFloat3(&p, w);
+        bmin.x = std::min(bmin.x, p.x);
+        bmin.y = std::min(bmin.y, p.y);
+        bmin.z = std::min(bmin.z, p.z);
+        bmax.x = std::max(bmax.x, p.x);
+        bmax.y = std::max(bmax.y, p.y);
+        bmax.z = std::max(bmax.z, p.z);
+    }
+
+    out.min = bmin; out.max = bmax;
+}
+
+void Model::Release()
+{
+    if (m_fbxLoaded) { m_fbx.Release(); m_fbxLoaded = false; }
+    m_shader = nullptr; m_cb = nullptr;
+    m_texMgr = nullptr; m_texIndex = -1;
+    m_srv = nullptr; m_sampler = nullptr;
+    m_localMin = { 0,0,0 }; m_localMax = { 0,0,0 };
+}
+
+
+
+
+
+//Source/DirectX/Model.h
+#pragma once
+#include <d3d11.h>
+#include <DirectXMath.h>
+#include <wrl/client.h>
+#include "Source/DirectX/ShaderProgram.h"
+#include "Source/DirectX/TransformCB.h"
+#include "Source/DirectX/Texture.h"
+#include "Source/DirectX/FBX.h"
+#include "Source/DirectX/Camera.h"
+#include "Source/DirectX/Material.h"
+#include "Source/DirectX/PhysicsWorld.h" // AABB 定義を利用
+
+//==================================================
+// Model（FBX 専用）
+// 変更点：FBX から得たローカル AABB を保持し、
+//         BuildWorld を使って 8 コーナーを変換 → ワールド AABB を算出する API を追加。
+//==================================================
+class Model
+{
+public:
+    Model() = default;
+    ~Model() { Release(); }
+
+    bool Initialize(ID3D11Device* device, ShaderProgram* shader, TransformCB* transformCB);
+    bool LoadFBX(ID3D11Device* device, const wchar_t* fbxPath);
+
+    void SetTexture(Texture* textureMgr, int activeIndex);
+    void SetSRVSampler(ID3D11ShaderResourceView* srv, ID3D11SamplerState* sampler);
+    void SetMaterial(const Material& mat) {
+        m_srv = mat.srv; m_sampler = mat.sampler; m_texMgr = nullptr; m_texIndex = -1;
+    }
+
+    // 変換
+    void SetPosition(const DirectX::XMFLOAT3& p);
+    void SetRotationEuler(const DirectX::XMFLOAT3& rDegXYZ);
+    void SetScale(const DirectX::XMFLOAT3& s);
+
+    // 描画
+    void Render(ID3D11DeviceContext* ctx, const Camera& cam);
+
+    // 後始末
+    void Release();
+
+    // 位置取得
+    DirectX::XMFLOAT3 GetPosition() const { return m_pos; }
+    DirectX::XMFLOAT3 GetScale()    const { return m_scale; }
+    DirectX::XMFLOAT3 GetRotationDeg() const { return m_rotDeg; }
+
+    // ★ 追加：ワールド AABB（回転込みで正確）
+    void ComputeWorldAABB(AABB& out) const;
+
+private:
+    ShaderProgram* m_shader = nullptr;
+    TransformCB* m_cb = nullptr;
+
+    FBX   m_fbx;
+    bool  m_fbxLoaded = false;
+
+    // ローカル AABB（FBX 読み込み時にセット）
+    DirectX::XMFLOAT3 m_localMin{ 0,0,0 };
+    DirectX::XMFLOAT3 m_localMax{ 0,0,0 };
+
+    // テクスチャ
+    Texture* m_texMgr = nullptr;
+    int                       m_texIndex = -1;
+    ID3D11ShaderResourceView* m_srv = nullptr;
+    ID3D11SamplerState* m_sampler = nullptr;
+
+    // 変換
+    DirectX::XMFLOAT3 m_pos{ 0,0,0 };
+    DirectX::XMFLOAT3 m_rotDeg{ 0,0,0 };
+    DirectX::XMFLOAT3 m_scale{ 1,1,1 };
+
+    DirectX::XMMATRIX BuildWorld() const;
+    void BindTexturePS(ID3D11DeviceContext* ctx) const;
+};
+
+
+
+
+
+//Source/DirectX/PhysicsWorld.cpp
+#include "Source/DirectX/PhysicsWorld.h"
+#include <windows.h>
+using namespace DirectX;
+
+void PhysicsWorld::AddStaticAABB(const XMFLOAT3& min, const XMFLOAT3& max)
+{
+    m_staticAABBs.push_back({ min, max });
+}
+
+// 線分 vs AABB（Slab 法の簡易版）
+static bool IntersectSegmentAABB(FXMVECTOR p0, FXMVECTOR p1, const AABB& aabb, float& tminOut)
+{
+    XMVECTOR bmin = XMLoadFloat3(&aabb.min);
+    XMVECTOR bmax = XMLoadFloat3(&aabb.max);
+    XMVECTOR d = XMVectorSubtract(p1, p0);
+    float tmin = 0.0f, tmax = 1.0f;
+
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        float p0a = XMVectorGetByIndex(p0, axis);
+        float da = XMVectorGetByIndex(d, axis);
+        float minA = XMVectorGetByIndex(bmin, axis);
+        float maxA = XMVectorGetByIndex(bmax, axis);
+
+        if (fabsf(da) < 1e-6f)
+        {
+            if (p0a < minA || p0a > maxA) return false;
+        }
+        else
+        {
+            float ood = 1.0f / da;
+            float t1 = (minA - p0a) * ood;
+            float t2 = (maxA - p0a) * ood;
+            if (t1 > t2) std::swap(t1, t2);
+            if (t1 > tmin) tmin = t1;
+            if (t2 < tmax) tmax = t2;
+            if (tmin > tmax) return false;
+        }
+    }
+    tminOut = tmin;
+    return true;
+}
+
+RayHit PhysicsWorld::RaycastAABB(FXMVECTOR start, FXMVECTOR end) const
+{
+    RayHit out{};
+    float bestT = 1.0f;
+    for (const auto& box : m_staticAABBs)
+    {
+        float tmin = 0.0f;
+        if (IntersectSegmentAABB(start, end, box, tmin))
+        {
+            if (tmin >= 0.0f && tmin <= bestT)
+            {
+                bestT = tmin;
+                out.hit = true;
+            }
+        }
+    }
+    out.fraction = bestT;
+    return out;
+}
+
+RayHit PhysicsWorld::SweepSphereAABB(FXMVECTOR start, FXMVECTOR end, float radius) const
+{
+    RayHit out{};
+    float bestT = 1.0f;
+    for (const auto& box : m_staticAABBs)
+    {
+        // AABB を半径ぶん膨張
+        AABB expanded;
+        expanded.min = { box.min.x - radius, box.min.y - radius, box.min.z - radius };
+        expanded.max = { box.max.x + radius, box.max.y + radius, box.max.z + radius };
+
+        float tmin = 0.0f;
+        if (IntersectSegmentAABB(start, end, expanded, tmin))
+        {
+            if (tmin >= 0.0f && tmin <= bestT)
+            {
+                bestT = tmin; out.hit = true;
+            }
+        }
+    }
+    out.fraction = bestT;
+    return out;
+}
+
+float PhysicsWorld::ResolveCapsuleGround(const XMFLOAT3& pos, float radius, float halfHeight) const
+{
+    const float eps = 1e-4f; // ほんの少しの緩衝
+    float pushDown = 0.0f;
+
+    const float headY = pos.y + halfHeight; // カプセル上端
+
+    for (const auto& box : m_staticAABBs)
+    {
+        // --- 1) 「プレイヤー中心より上」にあるAABB（天井候補）のみ対象 ---
+        // 天井面（底面）: box.min.y
+        if (!(pos.y + eps < box.min.y && headY > box.min.y)) {
+            continue; // 足場や側面などは除外
+        }
+
+        // --- 2) 水平位置がAABB内にあるか ---
+        if (pos.x < box.min.x || pos.x > box.max.x) continue;
+        if (pos.z < box.min.z || pos.z > box.max.z) continue;
+
+        // --- 3) 侵入量 = 頭 - (天井面 - 半径) ---
+        const float penetration = headY - (box.min.y - radius);
+        if (penetration > pushDown) {
+            pushDown = penetration;
+        }
+    }
+    return pushDown;
+}
+
+float PhysicsWorld::ResolveCapsuleCeiling(const DirectX::XMFLOAT3& pos, float radius, float halfHeight) const
+{
+    // カプセルの「上端（最高点）」：中心 + 半胴 + 半径
+    const float top = pos.y + halfHeight + radius;
+
+    float pushDown = 0.0f;
+
+    for (const auto& box : m_staticAABBs)
+    {
+        // --- 水平（XZ）でAABB内か ---
+        if (pos.x < box.min.x || pos.x > box.max.x) continue;
+        if (pos.z < box.min.z || pos.z > box.max.z) continue;
+
+        // 天井面は AABB の底（min.y）
+        const float ceilingY = box.min.y;
+
+        // --- 重要：天井判定は「下から天井面に突っ込んでいる」時だけ ---
+        // 1) カプセル上端が天井面を超えた（侵入）
+        // 2) ただし “床” を避けるため、カプセル中心が天井面より下にいるときだけ
+        //    （中心が天井面より上なら、そもそも「下から突っ込んでいる」状況ではない）
+        if (top > ceilingY && pos.y < ceilingY)
+        {
+            float penetration = top - ceilingY;  // 押し下げ量
+            if (penetration > pushDown) pushDown = penetration;
+        }
+    }
+    return pushDown;
+}
+
+
+
+
+
+//Source/DirectX/PhysicsWorld.h
+#pragma once
+#include <DirectXMath.h>
+#include <vector>
+
+//==================================================
+// PhysicsWorld
+// 役割：最小限の静的 AABB 群に対する衝突ヘルパ。
+// 既存APIに加えて：
+//  - StaticAABBs() : AABB 配列の const 参照（プレイヤー側の簡易解決で使用）
+//  - ResolveCapsuleCeiling(...) : 天井側の押し下げ量を返す
+//==================================================
+struct AABB {
+    DirectX::XMFLOAT3 min;
+    DirectX::XMFLOAT3 max;
+};
+
+struct RayHit {
+    bool  hit = false;
+    float fraction = 1.0f; // 0=始点、1=終点
+};
+
+class PhysicsWorld {
+public:
+    void Initialize() { m_staticAABBs.clear(); }
+    void AddStaticAABB(const DirectX::XMFLOAT3& min, const DirectX::XMFLOAT3& max);
+
+    // 既存：線分 Raycast（最短 t を返す）
+    RayHit RaycastAABB(DirectX::FXMVECTOR start, DirectX::FXMVECTOR end) const;
+
+    // 既存：球スイープ（水平移動向けの簡易版）
+    RayHit SweepSphereAABB(DirectX::FXMVECTOR start, DirectX::FXMVECTOR end, float radius) const;
+
+    // 既存：接地（カプセル下端の押し上げ量）
+    float ResolveCapsuleGround(const DirectX::XMFLOAT3& pos, float radius, float halfHeight) const;
+
+    // ★追加：天井（カプセル上端の押し下げ量）
+    float ResolveCapsuleCeiling(const DirectX::XMFLOAT3& pos, float radius, float halfHeight) const;
+
+    // ★追加：AABB 配列の const 参照（円 vs AABB の押し出しに使用）
+    const std::vector<AABB>& StaticAABBs() const { return m_staticAABBs; }
+
+private:
+    std::vector<AABB> m_staticAABBs;
+};
+
+
+
+
+
+//Source/DirectX/RenderStateMG.cpp
+#include "Source/DirectX/RenderStateMG.h"
+
+//==================================================
+// RenderStateMG 実装
+// ・各ステートを生成し、簡易APIでバインド
+//==================================================
+bool RenderStateMG::Initialize(ID3D11Device* device)
+{
+    if (!device) return false;
+
+    // 深度ステート（深度有効／書き込みあり／LESS）
+    {
+        D3D11_DEPTH_STENCIL_DESC dsd{};
+        dsd.DepthEnable = TRUE;
+        dsd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+        dsd.DepthFunc = D3D11_COMPARISON_LESS;
+        dsd.StencilEnable = FALSE;
+        if (FAILED(device->CreateDepthStencilState(&dsd, &m_dssDefault))) return false;
+    }
+
+    // ラスタライザ（裏面カリング／SOLID）
+    {
+        D3D11_RASTERIZER_DESC rsd{};
+        rsd.FillMode = D3D11_FILL_SOLID;
+        rsd.CullMode = D3D11_CULL_BACK;
+        rsd.DepthClipEnable = TRUE; // クリップ有効
+        if (FAILED(device->CreateRasterizerState(&rsd, &m_rsSolidBack))) return false;
+    }
+    // ワイヤフレーム
+    {
+        D3D11_RASTERIZER_DESC rsd{};
+        rsd.FillMode = D3D11_FILL_WIREFRAME;
+        rsd.CullMode = D3D11_CULL_NONE;
+        rsd.DepthClipEnable = TRUE;
+        if (FAILED(device->CreateRasterizerState(&rsd, &m_rsWireframe))) return false;
+    }
+
+    // ブレンド（不透明）
+    {
+        D3D11_BLEND_DESC bd{};
+        bd.AlphaToCoverageEnable = FALSE;
+        bd.IndependentBlendEnable = FALSE;
+        auto& rt = bd.RenderTarget[0];
+        rt.BlendEnable = FALSE;
+        rt.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+        if (FAILED(device->CreateBlendState(&bd, &m_bsOpaque))) return false;
+    }
+    // ブレンド（アルファ）
+    {
+        D3D11_BLEND_DESC bd{};
+        bd.AlphaToCoverageEnable = FALSE;
+        bd.IndependentBlendEnable = FALSE;
+        auto& rt = bd.RenderTarget[0];
+        rt.BlendEnable = TRUE;
+        rt.SrcBlend = D3D11_BLEND_SRC_ALPHA;
+        rt.DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+        rt.BlendOp = D3D11_BLEND_OP_ADD;
+        rt.SrcBlendAlpha = D3D11_BLEND_ONE;
+        rt.DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+        rt.BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        rt.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+        if (FAILED(device->CreateBlendState(&bd, &m_bsAlpha))) return false;
+    }
+
+    return true;
+}
+
+void RenderStateMG::BindDefaultOpaque(ID3D11DeviceContext* ctx)
+{
+    if (!ctx) return;
+    ctx->OMSetDepthStencilState(m_dssDefault, 0);
+    FLOAT blendFactor[4] = { 0,0,0,0 };
+    ctx->OMSetBlendState(m_bsOpaque, blendFactor, 0xFFFFFFFF);
+    ctx->RSSetState(m_rsSolidBack);
+}
+
+void RenderStateMG::BindAlphaBlend(ID3D11DeviceContext* ctx)
+{
+    if (!ctx) return;
+    ctx->OMSetDepthStencilState(m_dssDefault, 0);
+    FLOAT blendFactor[4] = { 0,0,0,0 };
+    ctx->OMSetBlendState(m_bsAlpha, blendFactor, 0xFFFFFFFF);
+    ctx->RSSetState(m_rsSolidBack);
+}
+
+void RenderStateMG::BindWireframe(ID3D11DeviceContext* ctx)
+{
+    if (!ctx) return;
+    ctx->OMSetDepthStencilState(m_dssDefault, 0);
+    FLOAT blendFactor[4] = { 0,0,0,0 };
+    ctx->OMSetBlendState(m_bsOpaque, blendFactor, 0xFFFFFFFF);
+    ctx->RSSetState(m_rsWireframe);
+}
+
+void RenderStateMG::Release()
+{
+    if (m_dssDefault) { m_dssDefault->Release(); m_dssDefault = nullptr; }
+    if (m_rsSolidBack) { m_rsSolidBack->Release(); m_rsSolidBack = nullptr; }
+    if (m_rsWireframe) { m_rsWireframe->Release(); m_rsWireframe = nullptr; }
+    if (m_bsOpaque) { m_bsOpaque->Release(); m_bsOpaque = nullptr; }
+    if (m_bsAlpha) { m_bsAlpha->Release(); m_bsAlpha = nullptr; }
+}
+
+
+
+
+
+//Source/DirectX/RenderStateMG.h
+#pragma once
+#include <d3d11.h>
+
+//==================================================
+// RenderStateMG（Manager）
+// 役割：D3D11 の各種ステート（深度・ラスタ・ブレンド）を作成・バインドする
+// ・既定の不透明描画／半透明描画／ワイヤフレーム切替を提供
+// ・今後、シャドウ用（深度比較）や二面描画などもここに追加予定
+//==================================================
+class RenderStateMG {
+public:
+    RenderStateMG() = default;
+    ~RenderStateMG() { Release(); }
+
+    bool Initialize(ID3D11Device* device);
+    void Release();
+
+    // 既定の不透明描画（深度あり・裏面カリング・ブレンド無効）
+    void BindDefaultOpaque(ID3D11DeviceContext* ctx);
+
+    // 半透明用（アルファブレンド有効）
+    void BindAlphaBlend(ID3D11DeviceContext* ctx);
+
+    // ワイヤフレーム（デバッグ用）
+    void BindWireframe(ID3D11DeviceContext* ctx);
+
+private:
+    ID3D11DepthStencilState* m_dssDefault = nullptr;
+    ID3D11RasterizerState* m_rsSolidBack = nullptr;
+    ID3D11RasterizerState* m_rsWireframe = nullptr;
+    ID3D11BlendState* m_bsOpaque = nullptr;
+    ID3D11BlendState* m_bsAlpha = nullptr;
+};
+
+
+
+
+
+//Source/DirectX/ShaderProgram.cpp
+#include "Source/DirectX/ShaderProgram.h"
+#include <wrl/client.h>
+using Microsoft::WRL::ComPtr;
+using namespace DirectX;
+
+// デバッグ出力
+static void DBG(const wchar_t* msg) { OutputDebugStringW(msg); }
+
+bool ShaderProgram::Initialize(ID3D11Device* device, const wchar_t* hlslPath, ShaderType type)
+{
+    if (!device || !hlslPath) return false;
+    m_type = type;
+
+    switch (type)
+    {
+    case ShaderType::BasicTextured:
+        return CreateBasic(device, hlslPath);
+    case ShaderType::Skinned:
+        if (!CreateSkinned(device, hlslPath)) return false;
+        return true;
+    case ShaderType::Fullscreen:
+        return CreateFullscreen(device, hlslPath);
+    default:
+        return false;
+    }
+}
+
+bool ShaderProgram::CreateFullscreen(ID3D11Device* device, const wchar_t* hlslPath)
+{
+    using Microsoft::WRL::ComPtr;
+    ComPtr<ID3DBlob> vsBlob, psBlob, err;
+
+    // VS：VS_Fullscreen（入力要素なし → InputLayout は nullptr）
+    HRESULT hr = D3DCompileFromFile(
+        hlslPath, nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE,
+        "VS_Fullscreen", "vs_5_0", 0, 0, vsBlob.GetAddressOf(), err.GetAddressOf());
+    if (FAILED(hr)) {
+        if (err) OutputDebugStringA((char*)err->GetBufferPointer());
+        return false;
+    }
+    hr = device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(),
+        nullptr, &m_vs);
+    if (FAILED(hr)) return false;
+
+    // PS：PS_Fullscreen
+    err.Reset();
+    hr = D3DCompileFromFile(
+        hlslPath, nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE,
+        "PS_Fullscreen", "ps_5_0", 0, 0, psBlob.GetAddressOf(), err.GetAddressOf());
+    if (FAILED(hr)) {
+        if (err) OutputDebugStringA((char*)err->GetBufferPointer());
+        return false;
+    }
+    hr = device->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(),
+        nullptr, &m_ps);
+    if (FAILED(hr)) return false;
+
+    // 入力レイアウトは作らない（nullptrのまま）
+    m_layout = nullptr;
+    return true;
+}
+
+// Set() はそのままでOK（IASetInputLayout に nullptr を渡しても問題なし）
+void ShaderProgram::Set(ID3D11DeviceContext* ctx)
+{
+    ctx->IASetInputLayout(m_layout); // Fullscreen の場合は nullptr が入る
+    ctx->VSSetShader(m_vs, nullptr, 0);
+    ctx->PSSetShader(m_ps, nullptr, 0);
+}
+
+bool ShaderProgram::CreateBasic(ID3D11Device* device, const wchar_t* hlslPath)
+{
+    ComPtr<ID3DBlob> vsBlob, psBlob, err;
+
+    // VS（VSTex）
+    HRESULT hr = D3DCompileFromFile(
+        hlslPath, nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE,
+        "VSTex", "vs_5_0", 0, 0, vsBlob.GetAddressOf(), err.GetAddressOf());
+    if (FAILED(hr))
+    {
+        DBG(L"[ShaderProgram] Basic VS compile failed.\n");
+        if (err) OutputDebugStringA((char*)err->GetBufferPointer());
+        return false;
+    }
+    hr = device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &m_vs);
+    if (FAILED(hr)) return false;
+
+    // PS（PSTex）
+    err.Reset();
+    hr = D3DCompileFromFile(
+        hlslPath, nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE,
+        "PSTex", "ps_5_0", 0, 0, psBlob.GetAddressOf(), err.GetAddressOf());
+    if (FAILED(hr))
+    {
+        DBG(L"[ShaderProgram] Basic PS compile failed.\n");
+        if (err) OutputDebugStringA((char*)err->GetBufferPointer());
+        return false;
+    }
+    hr = device->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, &m_ps);
+    if (FAILED(hr)) return false;
+
+    // 入力レイアウト（POSITION + TEXCOORD）
+    D3D11_INPUT_ELEMENT_DESC layout[] = {
+        { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0,  0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+        { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,    0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+    };
+    hr = device->CreateInputLayout(layout, (UINT)_countof(layout),
+        vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), &m_layout);
+    if (FAILED(hr) || !m_layout) return false;
+
+    return true;
+}
+
+bool ShaderProgram::CreateSkinned(ID3D11Device* device, const wchar_t* hlslPath)
+{
+    ComPtr<ID3DBlob> vsBlob, psBlob, err;
+
+    // VS（VS_Skin）
+    HRESULT hr = D3DCompileFromFile(
+        hlslPath, nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE,
+        "VS_Skin", "vs_5_0", 0, 0, vsBlob.GetAddressOf(), err.GetAddressOf());
+    if (FAILED(hr))
+    {
+        DBG(L"[ShaderProgram] Skinned VS compile failed.\n");
+        return false;
+    }
+    hr = device->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &m_vs);
+    if (FAILED(hr)) return false;
+
+    // PS（PS_Skin）
+    err.Reset();
+    hr = D3DCompileFromFile(
+        hlslPath, nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE,
+        "PS_Skin", "ps_5_0", 0, 0, psBlob.GetAddressOf(), err.GetAddressOf());
+    if (FAILED(hr))
+    {
+        DBG(L"[ShaderProgram] Skinned PS compile failed.\n");
+        return false;
+    }
+    hr = device->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, &m_ps);
+    if (FAILED(hr)) return false;
+
+    // 入力レイアウト（POSITION/NORMAL/TEXCOORD/BLENDINDICES/BLENDWEIGHT）
+    D3D11_INPUT_ELEMENT_DESC layout[] = {
+        { "POSITION",     0, DXGI_FORMAT_R32G32B32_FLOAT,    0,  0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+        { "NORMAL",       0, DXGI_FORMAT_R32G32B32_FLOAT,    0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+        { "TEXCOORD",     0, DXGI_FORMAT_R32G32_FLOAT,       0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+        { "BLENDINDICES", 0, DXGI_FORMAT_R32G32B32A32_UINT,  0, 32, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+        { "BLENDWEIGHT",  0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 48, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+    };
+    hr = device->CreateInputLayout(layout, (UINT)_countof(layout),
+        vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), &m_layout);
+    if (FAILED(hr) || !m_layout) return false;
+
+    // Bones CB（b2）
+    if (!CreateBonesBuffer(device)) return false;
+    return true;
+}
+
+bool ShaderProgram::CreateBonesBuffer(ID3D11Device* device)
+{
+    D3D11_BUFFER_DESC bd{};
+    bd.Usage = D3D11_USAGE_DEFAULT;
+    bd.ByteWidth = sizeof(BonesCBData);
+    bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    HRESULT hr = device->CreateBuffer(&bd, nullptr, &m_cbBones);
+    return SUCCEEDED(hr) && (m_cbBones != nullptr);
+}
+
+void ShaderProgram::UpdateBones(ID3D11DeviceContext* ctx, const XMMATRIX* bones, int count)
+{
+    if (m_type != ShaderType::Skinned) return;
+    if (!ctx || !bones || !m_cbBones) return;
+
+    BonesCBData data{};
+    int n = (count <= m_boneCapacity) ? count : m_boneCapacity;
+    for (int i = 0; i < n; ++i)
+    {
+        XMStoreFloat4x4(&data.palette[i], XMMatrixTranspose(bones[i])); // HLSL（列メジャー）へ転置
+    }
+    ctx->UpdateSubresource(m_cbBones, 0, nullptr, &data, 0, 0);
+}
+
+void ShaderProgram::BindBonesVS(ID3D11DeviceContext* ctx)
+{
+    if (m_type != ShaderType::Skinned) return;
+    if (!ctx || !m_cbBones) return;
+    ctx->VSSetConstantBuffers(2, 1, &m_cbBones); // b2
+}
+
+void ShaderProgram::Release()
+{
+    if (m_vs) { m_vs->Release();      m_vs = nullptr; }
+    if (m_ps) { m_ps->Release();      m_ps = nullptr; }
+    if (m_layout) { m_layout->Release();  m_layout = nullptr; }
+    if (m_cbBones) { m_cbBones->Release(); m_cbBones = nullptr; }
+}
+
+
+
+
+
+//Source/DirectX/ShaderProgram.h
+#pragma once
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include <DirectXMath.h>
+
+//==================================================
+// ShaderProgram（統合シェーダラッパ）
+// 役割：Basic（非スキン）/ Skinned（スキン）いずれの VS/PS/InputLayout を生成・設定。
+//      - Initialize(device, hlslPath, ShaderType) で種類を切替
+//      - Set(ctx)        : IA/VS/PS を適用
+//      - UpdateBones/BindBonesVS : Skinned のみ有効（Basic では no-op）
+// 依存：
+//   * Basic  : BasicShader.hlsl の "VSTex"/"PSTex"
+//   * Skinned: SkinningShader.hlsl の "VS_Skin"/"PS_Skin"
+//==================================================
+class ShaderProgram
+{
+public:
+    enum class ShaderType { BasicTextured, Skinned, Fullscreen };
+
+    ShaderProgram() = default;
+    ~ShaderProgram() { Release(); }
+
+    bool Initialize(ID3D11Device* device, const wchar_t* hlslPath, ShaderType type);
+    void Set(ID3D11DeviceContext* ctx);
+    void Release();
+
+    // --- Skinned の場合のみ意味を持つ API（Basic では安全に無視される） ---
+    void UpdateBones(ID3D11DeviceContext* ctx, const DirectX::XMMATRIX* bones, int count);
+    void BindBonesVS(ID3D11DeviceContext* ctx);
+
+    ShaderType Type() const { return m_type; }
+
+private:
+    ShaderType          m_type = ShaderType::BasicTextured;
+    ID3D11VertexShader* m_vs = nullptr;
+    ID3D11PixelShader* m_ps = nullptr;
+    ID3D11InputLayout* m_layout = nullptr;
+
+    // b2: Bones パレット（Skinned のときのみ確保）
+    struct BonesCBData { DirectX::XMFLOAT4X4 palette[64]; };
+    ID3D11Buffer* m_cbBones = nullptr;
+    int m_boneCapacity = 64;
+
+    bool CreateBasic(ID3D11Device* device, const wchar_t* hlslPath);
+    bool CreateSkinned(ID3D11Device* device, const wchar_t* hlslPath);
+    bool CreateFullscreen(ID3D11Device* device, const wchar_t* hlslPath);
+    bool CreateBonesBuffer(ID3D11Device* device);
+};
+
+
+
+
+
+//Source/DirectX/SimpleHUD.cpp
+#include "Source/DirectX/SimpleHUD.h"
+
+bool SimpleHUD::Initialize(HWND hWnd)
+{
+    m_hWnd = hWnd;
+    m_lines.clear();
+    return (m_hWnd != nullptr);
+}
+
+void SimpleHUD::Shutdown()
+{
+    m_lines.clear();
+    m_hWnd = nullptr;
+}
+
+void SimpleHUD::AddLine(const std::wstring& text)
+{
+    m_lines.push_back(text);
+}
+
+void SimpleHUD::Render()
+{
+    if (!m_hWnd) return;
+
+    // 即時描画（WM_PAINT 無視の簡易HUD）
+    HDC hdc = GetDC(m_hWnd);
+    if (!hdc) return;
+
+    RECT rc{};
+    GetClientRect(m_hWnd, &rc);
+
+    int y = 8;
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, RGB(240, 240, 240));
+
+    for (const auto& s : m_lines)
+    {
+        RECT lineRect{ 8, y, rc.right - 8, y + 20 };
+        DrawTextW(hdc, s.c_str(), -1, &lineRect,
+            DT_LEFT | DT_TOP | DT_SINGLELINE);
+        y += 20;
+    }
+
+    ReleaseDC(m_hWnd, hdc);
+    m_lines.clear();
+}
+
+// 画面中央に大きい文字を1行だけ描く（即時描画）
+void SimpleHUD::RenderCentered(const std::wstring& text, float scale, bool bold)
+{
+    if (!m_hWnd || text.empty()) return;
+
+    HDC hdc = GetDC(m_hWnd);
+    if (!hdc) return;
+
+    RECT rc{};
+    GetClientRect(m_hWnd, &rc);
+    const int width = rc.right - rc.left;
+    const int height = rc.bottom - rc.top;
+
+    // 文字高さを画面高さに対して相対で決める（標準 12%）
+    int fontHeight = static_cast<int>(height * scale);
+    if (fontHeight < 12) fontHeight = 12;
+
+    // フォント作成（中央タイトル用）
+    HFONT hFont = CreateFontW(
+        -fontHeight, 0,            // 高さ（負値で文字高指定）
+        0, 0,                       // 角度
+        bold ? FW_BOLD : FW_NORMAL, // 太字
+        FALSE, FALSE, FALSE,        // 斜体/下線/打消し
+        DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS,
+        CLIP_DEFAULT_PRECIS,
+        ANTIALIASED_QUALITY,        // なめらかに
+        DEFAULT_PITCH | FF_DONTCARE,
+        L"Segoe UI"                 // 適当なサンセリフ。環境でなければ既定フォントにフォールバック
+    );
+
+    HFONT hOld = (HFONT)SelectObject(hdc, hFont);
+
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, RGB(255, 255, 255));
+
+    // 中央寄せで描画
+    DrawTextW(hdc, text.c_str(), -1, &rc,
+        DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+
+    // 片付け
+    SelectObject(hdc, hOld);
+    DeleteObject(hFont);
+    ReleaseDC(m_hWnd, hdc);
+}
+
+
+
+
+
+//Source/DirectX/SimpleHUD.h
+#pragma once
+#include <windows.h>
+#include <string>
+#include <vector>
+
+// 最小のHUDオーバーレイ（GDIでテキスト表示）
+// 変更点：中央に大きい文字を描画する RenderCentered(text) を追加。
+//  - フォントは CreateFont を使い、ウィンドウ高さに対して相対サイズで作成。
+//  - 1フレームに1回だけ呼べばOK（既存の Render() とは別系統）。
+class SimpleHUD
+{
+public:
+    bool Initialize(HWND hWnd);
+    void Shutdown();
+
+    // 左上に積み上げ表示（従来どおり）
+    void AddLine(const std::wstring& text);
+
+    // 蓄積された行を左上に描画（毎フレーム終端で呼ぶ）
+    void Render();
+
+    // ★追加：中央に大きく1行描画（即時描画）
+    //   - text : 表示文字列
+    //   - scale: 相対フォントサイズ（0.1f = 画面高さの10% 程度）
+    //   - bold : 太字にするか
+    void RenderCentered(const std::wstring& text, float scale = 0.12f, bool bold = true);
+
+private:
+    HWND m_hWnd = nullptr;
+    std::vector<std::wstring> m_lines;
+};
+
+
+
+
+
+//Source/DirectX/Texture.cpp
+#include "Source/DirectX/Texture.h"
+#include <wincodec.h>       // WIC
+#include <vector>
+#include <DirectXMath.h>
+#include <windows.h>
+#include <wrl/client.h>
+using Microsoft::WRL::ComPtr;
+
+//==================================================
+// Texture 実装
+// ・WIC で画像デコード → GUID_WICPixelFormat32bppRGBA へ変換
+// ・CopyPixels で RGBA メモリを取得
+// ・CreateTexture2D → CreateShaderResourceView で SRV作成
+// ・CreateSamplerState で線形フィルタ/Wrap のサンプラ作成
+//==================================================
+
+static void DBG(const wchar_t* msg) { OutputDebugStringW(msg); }
+
+bool Texture::Initialize(ID3D11Device* device, const wchar_t* path)
+{
+    Release();
+    return AddFromFile(device, path);
+}
+
+bool Texture::AddFromFile(ID3D11Device* device, const wchar_t* path)
+{
+    // アプリ全体で1回呼ぶ想定だが、念のため
+    (void)CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
+    ID3D11ShaderResourceView* srv = nullptr;
+    if (!LoadTextureWIC(device, path, &srv) || !srv) {
+        DBG(L"[Texture] AddFromFile: LoadTextureWIC failed.\n");
+        return false;
+    }
+
+    ID3D11SamplerState* smp = nullptr;
+    if (!CreateDefaultSampler(device, &smp) || !smp) {
+        DBG(L"[Texture] AddFromFile: CreateDefaultSampler failed.\n");
+        if (srv) srv->Release();
+        return false;
+    }
+
+    m_srvs.push_back(srv);
+    m_samplers.push_back(smp);
+
+    // 最初に追加されたときはアクティブを 0
+    if (m_srvs.size() == 1) {
+        m_active = 0;
+    }
+    return true;
+}
+
+bool Texture::SetActive(int index)
+{
+    if (index < 0 || index >= static_cast<int>(m_srvs.size())) {
+        return false; // 範囲外
+    }
+    m_active = index;
+    return true;
+}
+
+ID3D11ShaderResourceView* Texture::GetSRV() const
+{
+    if (m_srvs.empty() || m_active < 0 || m_active >= (int)m_srvs.size())
+        return nullptr;
+    return m_srvs[m_active];
+}
+
+ID3D11SamplerState* Texture::GetSampler() const
+{
+    if (m_samplers.empty() || m_active < 0 || m_active >= (int)m_samplers.size())
+        return nullptr;
+    return m_samplers[m_active];
+}
+
+void Texture::BindPS(ID3D11DeviceContext* ctx, int slot) const
+{
+    if (!ctx) return;
+    ID3D11ShaderResourceView* srv = GetSRV();
+    ID3D11SamplerState* smp = GetSampler();
+    if (srv) ctx->PSSetShaderResources(slot, 1, &srv);
+    if (smp) ctx->PSSetSamplers(slot, 1, &smp);
+}
+
+void Texture::Release()
+{
+    // 全画像分の解放
+    for (auto* p : m_srvs) {
+        if (p) p->Release();
+    }
+    for (auto* p : m_samplers) {
+        if (p) p->Release();
+    }
+    m_srvs.clear();
+    m_samplers.clear();
+    m_active = 0;
+}
+
+bool Texture::LoadTextureWIC(ID3D11Device* device,
+    const wchar_t* path,
+    ID3D11ShaderResourceView** outSrv)
+{
+    if (!device || !path || !outSrv) return false;
+    *outSrv = nullptr;
+
+    ComPtr<IWICImagingFactory>    factory;
+    ComPtr<IWICBitmapDecoder>     decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    ComPtr<IWICFormatConverter>   converter;
+
+    HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr,
+        CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(factory.GetAddressOf()));
+    if (FAILED(hr)) {
+        DBG(L"[Texture] Create WIC factory failed.\n");
+        return false;
+    }
+
+    hr = factory->CreateDecoderFromFilename(path, nullptr, GENERIC_READ,
+        WICDecodeMetadataCacheOnDemand,
+        decoder.GetAddressOf());
+    if (FAILED(hr)) {
+        DBG(L"[Texture] WIC CreateDecoderFromFilename failed.\n");
+        return false;
+    }
+
+    hr = decoder->GetFrame(0, frame.GetAddressOf());
+    if (FAILED(hr)) {
+        DBG(L"[Texture] WIC GetFrame failed.\n");
+        return false;
+    }
+
+    hr = factory->CreateFormatConverter(converter.GetAddressOf());
+    if (FAILED(hr)) {
+        DBG(L"[Texture] WIC CreateFormatConverter failed.\n");
+        return false;
+    }
+
+    // RGBA（32bpp）に変換
+    hr = converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA,
+        WICBitmapDitherTypeNone, nullptr, 0.0,
+        WICBitmapPaletteTypeCustom);
+    if (FAILED(hr)) {
+        DBG(L"[Texture] WIC FormatConverter Initialize failed.\n");
+        return false;
+    }
+
+    UINT w = 0, h = 0;
+    hr = converter->GetSize(&w, &h);
+    if (FAILED(hr) || w == 0 || h == 0) {
+        DBG(L"[Texture] WIC GetSize failed.\n");
+        return false;
+    }
+
+    std::vector<uint8_t> pixels(w * h * 4);
+    const UINT stride = w * 4; // RGBA → 1ピクセル4バイト
+    hr = converter->CopyPixels(nullptr, stride,
+        static_cast<UINT>(pixels.size()),
+        pixels.data());
+    if (FAILED(hr)) {
+        DBG(L"[Texture] WIC CopyPixels failed.\n");
+        return false;
+    }
+
+    // D3D11 テクスチャ2D作成
+    D3D11_TEXTURE2D_DESC td = {};
+    td.Width = w; td.Height = h;
+    td.MipLevels = 1; td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    //td.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB; // SRGBに変更可能（ガンマ考慮）
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+    D3D11_SUBRESOURCE_DATA srd = {};
+    srd.pSysMem = pixels.data();
+    srd.SysMemPitch = stride;
+
+    ComPtr<ID3D11Texture2D> tex;
+    hr = device->CreateTexture2D(&td, &srd, tex.GetAddressOf());
+    if (FAILED(hr) || !tex) {
+        DBG(L"[Texture] CreateTexture2D failed.\n");
+        return false;
+    }
+
+    // SRV 作成（ミップ1枚）
+    D3D11_SHADER_RESOURCE_VIEW_DESC srvd = {};
+    srvd.Format = td.Format;
+    srvd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+    srvd.Texture2D.MostDetailedMip = 0;
+    srvd.Texture2D.MipLevels = 1;
+    hr = device->CreateShaderResourceView(tex.Get(), &srvd, outSrv);
+    if (FAILED(hr) || !(*outSrv)) {
+        DBG(L"[Texture] CreateShaderResourceView failed.\n");
+        return false;
+    }
+
+    // ※将来的にミップ生成を使う場合は：
+    //    - td.MipLevels = 0（全ミップ生成）
+    //    - SRV作成後にコンテキストで GenerateMips を呼ぶ
+    //    - テクスチャ作成時に D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET が必要
+
+    return true;
+}
+
+bool Texture::CreateDefaultSampler(ID3D11Device* device,
+    ID3D11SamplerState** outSampler)
+{
+    if (!device || !outSampler) return false;
+    *outSampler = nullptr;
+
+    D3D11_SAMPLER_DESC sd = {};
+    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; // 線形フィルタ
+    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_WRAP; // 端はリピート
+    sd.ComparisonFunc = D3D11_COMPARISON_NEVER;
+    sd.MinLOD = 0;
+    sd.MaxLOD = D3D11_FLOAT32_MAX;
+
+    HRESULT hr = device->CreateSamplerState(&sd, outSampler);
+    return SUCCEEDED(hr) && (*outSampler != nullptr);
+}
+
+
+
+
+
+//Source/DirectX/Texture.h
+#pragma once
+#include <d3d11.h>
+#include <wrl/client.h>
+#include <string>
+#include <vector>
+#pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "windowscodecs.lib")
+
+//==================================================
+// Texture
+// 役割：画像ファイルからSRVを作成し、Samplerと併せて管理する
+// ・Initialize(path)  ：1枚読み込み
+// ・AddFromFile(path) ：SRV/Samplerを配列に追加（複数枚対応）
+// ・SetActive(index)  ：使用画像の切替
+// ・BindPS(ctx,slot)  ：現在アクティブのSRV/SamplerをPSへバインド
+//==================================================
+class Texture
+{
+public:
+    Texture() = default;
+    ~Texture() { Release(); } // デストラクタで後始末
+
+    // 1枚だけ読む
+    bool Initialize(ID3D11Device* device, const wchar_t* path);
+
+    // 画像ファイルを読み込み、SRV と Sampler を配列に追加（複数対応）
+    bool AddFromFile(ID3D11Device* device, const wchar_t* path);
+
+    // アクティブ画像の切替
+    bool SetActive(int index);
+
+    // アクティブ画像の取得
+    int GetActive() const { return m_active; }
+
+    // 登録枚数
+    int Count() const { return static_cast<int>(m_srvs.size()); }
+
+    // 現在アクティブ SRV/Sampler を取得
+    ID3D11ShaderResourceView* GetSRV() const;
+    ID3D11SamplerState* GetSampler() const;
+
+    // PS へ現在アクティブの SRV/Sampler をバインド
+    void BindPS(ID3D11DeviceContext* ctx, int slot = 0) const;
+
+    // 全画像の解放
+    void Release();
+
+private:
+    // 1枚分の読み込み（WICを利用）
+    bool LoadTextureWIC(ID3D11Device* device,
+        const wchar_t* path,
+        ID3D11ShaderResourceView** outSrv);
+
+    // 1枚分のサンプラ作成（既定の線形フィルタ）
+    bool CreateDefaultSampler(ID3D11Device* device,
+        ID3D11SamplerState** outSampler);
+
+    // 複数枚分の SRV/Sampler を保持
+    std::vector<ID3D11ShaderResourceView*> m_srvs;
+    std::vector<ID3D11SamplerState*>       m_samplers;
+
+    // 現在の表示対象 index
+    int m_active = 0;
+};
+
+
+
+
+
+//Source/DirectX/TransformCB.cpp
+#include "Source/DirectX/TransformCB.h"
+//==================================================
+// TransformCB 実装
+// ・Update：HLSL（列メジャー行列）に合わせ、CPU側で転置してから格納
+//==================================================
+bool TransformCB::Initialize(ID3D11Device* device)
+{
+    D3D11_BUFFER_DESC cbd = {};
+    cbd.Usage = D3D11_USAGE_DEFAULT;
+    cbd.ByteWidth = sizeof(CBData); // 2 * float4x4 (128 bytes)
+    cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    cbd.CPUAccessFlags = 0;
+    HRESULT hr = device->CreateBuffer(&cbd, nullptr, &m_cb);
+    return SUCCEEDED(hr) && (m_cb != nullptr);
+}
+
+void TransformCB::Update(ID3D11DeviceContext* ctx,
+    const DirectX::XMMATRIX& wvp,
+    const DirectX::XMMATRIX& world)
+{
+    CBData data;
+    DirectX::XMStoreFloat4x4(&data.wvp, DirectX::XMMatrixTranspose(wvp));
+    DirectX::XMStoreFloat4x4(&data.world, DirectX::XMMatrixTranspose(world));
+    ctx->UpdateSubresource(m_cb, 0, nullptr, &data, 0, 0);
+}
+
+void TransformCB::BindVS(ID3D11DeviceContext* ctx)
+{
+    ctx->VSSetConstantBuffers(0, 1, &m_cb); // b0
+}
+
+void TransformCB::Release()
+{
+    if (m_cb) { m_cb->Release(); m_cb = nullptr; }
+}
+
+
+
+
+
+//Source/DirectX/TransformCB.h
+#pragma once
+#include <d3d11.h>
+#include <DirectXMath.h>
+//==================================================
+// TransformCB
+// 役割：b0（定数バッファ）に転置済み WVP＋World を送る簡易ラッパ
+//  - BasicShader.hlsl：WorldViewProj のみ使用
+//  - SkinningShader.hlsl：WorldViewProj＋World を使用
+//   → 上位互換の共通 CB として両方を送る
+//==================================================
+class TransformCB
+{
+public:
+    TransformCB() = default;
+    ~TransformCB() { Release(); }
+
+    bool Initialize(ID3D11Device* device);
+
+    // 更新：WVP と World を「転置」して送る（HLSL列メジャー前提）
+    void Update(ID3D11DeviceContext* ctx,
+        const DirectX::XMMATRIX& wvp,
+        const DirectX::XMMATRIX& world);
+
+    // VSへ定数バッファをバインド（b0）
+    void BindVS(ID3D11DeviceContext* ctx);
+
+    void Release();
+
+private:
+    struct CBData
+    {
+        DirectX::XMFLOAT4X4 wvp;   // 転置済み WVP
+        DirectX::XMFLOAT4X4 world; // 転置済み World
+    };
+    ID3D11Buffer* m_cb = nullptr;
+};
+
+
+
+
+

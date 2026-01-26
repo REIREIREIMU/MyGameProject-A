@@ -18,36 +18,62 @@
 class Player
 {
 public:
-    void Attach(GameObject* obj) { m_obj = obj; }
-    void SetCapsule(float radius, float halfHeight) { m_radius = radius; m_halfHeight = halfHeight; }
+    void Attach(GameObject* obj);
+    
+    void SetCapsule(float radius, float halfHeight);
+
     void SetMoveSpeed(float s) { m_moveSpeed = s; }
     void SetJumpSpeed(float v) { m_jumpInitial = v; }
-    void Reset() { m_velY = 0.0f; m_onGround = false; }
+
+    void Reset()
+    {
+        m_velY = 0.0f;
+        m_onGround = false;
+        m_hasPrevPhys = false;
+    }
+
+    // 物理位置（カプセル中心）を直接セット
+    void SetPhysicsPosition(const DirectX::XMFLOAT3& p);
+
+    // 物理位置を返す（カメラ追従などはこれを見る）
+    DirectX::XMFLOAT3 Position() const { return m_physPos; }
 
     // 入力に応じた移動・ジャンプ・物理接地
-    void Update(const Input& input,
-        const Camera& cam,
-        PhysicsWorld& physics,
-        double dt);
-
-    DirectX::XMFLOAT3 Position() const;
+    void Update(const Input& input, const Camera& cam, PhysicsWorld& physics, double dt);
 
 private:
     GameObject* m_obj = nullptr;
     Gravity     m_gravity;
 
-    // ★見た目に合わせた物理カプセルサイズ（必要なら微調整）
-    float m_radius = 0.25f; // 球の半径（プレイヤーの丸い頭部に合わせるイメージ）
-    float m_halfHeight = 0.45f; // 胴体の半分の長さ（頭/足の球を除いた高さの半分）
+    // 見た目に合わせた物理カプセルサイズ（必ずスポーン補正と一致させる）
+    float m_radius = 0.25f;         // 球の半径（プレイヤーの丸い頭部に合わせるイメージ）
+    float m_halfHeight = 1.75f;     // 胴体の半分の長さ（頭/足の球を除いた高さの半分）
 
-    float m_moveSpeed = 3.5f; // m/s
-    float m_jumpInitial = 5.5f; // m/s
+    float m_moveSpeed = 3.5f;    // m/s
+    float m_jumpInitial = 5.5f;  // m/s
     float m_velY = 0.0f;
     bool  m_onGround = false;
 
+    // 物理位置（カプセル中心）
+    DirectX::XMFLOAT3 m_physPos{ 0,0,0 };
+
+    // 前フレーム物理位置（床面跨ぎ判定）
+    DirectX::XMFLOAT3 m_prevPhys{ 0,0,0 };
+    bool m_hasPrevPhys = false;
+
+    // モデル原点→足元のY（スケール込み）
+    //   足元が原点より下にあるなら負値（例：minY=-1.0 なら -1.0）
+    float m_modelFootYFromOrigin = 0.0f;
+
+    // モデル原点→カプセル中心のY（スケール込み）
+    float m_modelCenterYFromOrigin = 0.0f;
+
     // ---- 内部ヘルパ ----
+    void RecalcModelOffsets();
+    void ApplyToModel(); // 物理位置から描画位置へ反映
+
     // 足元 = 中心Y - (胴半長 + 半径) として床に固定
-    void ResolveGround(const PhysicsWorld& physics, DirectX::XMFLOAT3& pos);
+    void ResolveGround(const PhysicsWorld& physics, DirectX::XMFLOAT3& pos, const DirectX::XMFLOAT3& prevPos);
 
     // XZ の円 vs AABB で押し出し（Y の重なりは胴体の範囲で判定）
     void ResolveWall(const PhysicsWorld& physics, DirectX::XMFLOAT3& pos);
