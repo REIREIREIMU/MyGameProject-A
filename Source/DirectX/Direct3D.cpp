@@ -4,6 +4,7 @@
 #pragma comment(lib, "d3dcompiler.lib")
 #include <windows.h>
 #include <cfloat> // FLT_MAX
+#include "Source/Game/StageCSV.h"
 
 #undef max
 #undef min
@@ -377,29 +378,40 @@ bool Direct3D::InitEngineObjects()
     //    代わりにメッシュからワールド AABB を自動登録します。
     if (m_spawner)
     {
-       
-        // 例：地面ブロック 
-        m_spawner->SpawnObstacleFromModelBounds(
-            L"Ground",
-            /*pos*/{ 0.0f, 0.0f, 0.5f },
-            &m_physics,
-            /*scale*/{ 1,1,1 },
-            /*rot*/{ 0,0,0 },
-            /*layer*/1,
-            /*tag*/  L"Ground"
-        );
+        // CSVからステージ配置を読み込む
+        std::vector<StageItem> items;
+        if (StageCSV::Load(L"Assets\\Stage\\stage01.csv", items))
+        {
+            for (const auto& it : items)
+            {
+                // 登録済みkeyかどうかは Spawn側でも弾かれるが、ここで弾いてもOK
+                // if (!m_spawner->Has(it.key)) continue;
 
+                // 障害物としてPhysicsにAABB登録する（見た目一致）
+                if (it.collider)
+                {
+                    // 当たり判定あり
+                    m_spawner->SpawnObstacleFromModelBounds(
+                        it.key, it.pos, &m_physics,
+                        it.scale, it.rotDeg, it.layer, it.tag
+                    );
+                }
+                else
+                {
+                    // 当たり判定なし
+                    m_spawner->SpawnFBX(
+                        it.key, it.pos,
+                        it.scale, it.layer, it.tag
+                    );
+                }
+            }
+        }
+        else
+        {
+            // 読めなかった場合のフォールバック（何も置かない or 従来の手置き）
+            OutputDebugStringW(L"[StageCSV] Failed to load Assets\\Stage\\stage00.csv\n");
+        }
 
-        // 例：白いクレート（障害物）— 見た目通りの当たり
-        m_spawner->SpawnObstacleFromModelBounds(
-            L"Crate",
-            /*pos*/{ 1.0f, 1.0f, 0.5f },
-            &m_physics,
-            /*scale*/{ 1,1,1 },
-            /*rot*/{ 0,0,0 },
-            /*layer*/0,
-            /*tag*/  L"Crate"
-        );
     }
 
     // ===========================
