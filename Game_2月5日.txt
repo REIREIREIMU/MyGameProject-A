@@ -104,7 +104,6 @@ GameObject* AssetSpawner::SpawnObstacleFromModelBounds(const std::wstring& key,
 
 
 
-
 //Source/Game/AssetSpawner.h
 #pragma once
 #include <memory>
@@ -184,6 +183,7 @@ private:
 
     std::vector<std::unique_ptr<Model>> m_modelsPool;
 };
+
 
 
 
@@ -918,6 +918,7 @@ public:
 
 
 
+
 //Source/Game/GameSceneManager.cpp
 #include "Source/Game/GameSceneManager.h"
 #include "Source/Game/Title_Scene.h"
@@ -967,6 +968,7 @@ const wchar_t* GameSceneManager::CurrentName() const
     if (it == m_scenes.end()) return L"Unknown";
     return it->second->Name();
 }
+
 
 
 

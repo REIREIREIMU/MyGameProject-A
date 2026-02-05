@@ -22,8 +22,16 @@ void Player::Attach(GameObject* obj)
     // ※ すぐ SetPhysicsPosition で上書きされる運用を想定
     if (m_obj && m_obj->GetModel())
     {
-        m_physPos = m_obj->GetModel()->GetPosition();
+        Model* mdl = m_obj->GetModel();
+
+        // 先にオフセットを計算（m_radius/m_halfHeight を使う）
         RecalcModelOffsets();
+
+        XMFLOAT3 origin = mdl->GetPosition();
+        m_physPos = origin;
+        m_physPos.y = origin.y + m_modelCenterYFromOrigin;
+
+        // 描画位置へ反映
         ApplyToModel();
     }
 
@@ -183,7 +191,7 @@ void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics
     Model* mdl = m_obj->GetModel();
 
     // 物理位置（カプセル中心）を基準にする
-    XMFLOAT3 p = mdl->GetPosition();
+    XMFLOAT3 p = m_physPos;
     const float dts = static_cast<float>(dt);
 
     // 前フレーム位置の確保（初回だけ現在位置で初期化）
@@ -262,4 +270,44 @@ void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics
 
     // prevPos 更新
     m_prevPhys = p;
+}
+
+// モデルのローカルAABBからカプセルを自動フィット
+void Player::FitCapsuleToModel(float padding, float maxRadius)
+{
+    if (!m_obj || !m_obj->GetModel()) return;
+
+    Model* mdl = m_obj->GetModel();
+
+    XMFLOAT3 lmin{}, lmax{};
+    mdl->GetLocalBounds(lmin, lmax); // ローカルAABB
+
+    const XMFLOAT3 s = mdl->GetScale();
+
+    // ローカルAABB寸法（スケール反映）
+    const float widthX = (lmax.x - lmin.x) * s.x;
+    const float widthZ = (lmax.z - lmin.z) * s.z;
+    const float heightY = (lmax.y - lmin.y) * s.y;
+
+    // 半径：XZの太さから決める（太い方の半分）
+    float r = 0.5f * (widthX > widthZ ? widthX : widthZ);
+    r = std::min(r, maxRadius);
+
+    // paddingで少し小さめに（くぐりやすくする）
+    r = std::max(0.05f, r - padding);
+
+    // カプセル全高 = 2*(halfHeight + radius)
+    // halfHeight = height/2 - radius
+    float hh = 0.5f * heightY - r;
+
+    // 極端に小さくならないよう下限
+    hh = std::max(0.10f, hh - padding);
+
+    m_radius = r;
+    m_halfHeight = hh;
+
+    // オフセット再計算 → モデル反映
+    RecalcModelOffsets();
+    ApplyToModel();
+
 }

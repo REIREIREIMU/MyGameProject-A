@@ -40,6 +40,13 @@ public:
 
     // 入力に応じた移動・ジャンプ・物理接地
     void Update(const Input& input, const Camera& cam, PhysicsWorld& physics, double dt);
+    
+    // モデルのローカルAABBからカプセルを自動設定
+    void FitCapsuleToModel(float padding = 0.06f, float maxRadius = 0.35f);
+    
+    // 現在の物理カプセル値を取得
+    float Radius() const { return m_radius; }
+    float HalfHeight() const { return m_halfHeight; }
 
 private:
     GameObject* m_obj = nullptr;

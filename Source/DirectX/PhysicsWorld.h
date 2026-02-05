@@ -24,19 +24,19 @@ public:
     void Initialize() { m_staticAABBs.clear(); }
     void AddStaticAABB(const DirectX::XMFLOAT3& min, const DirectX::XMFLOAT3& max);
 
-    // 既存：線分 Raycast（最短 t を返す）
+    // 線分 Raycast（最短 t を返す）
     RayHit RaycastAABB(DirectX::FXMVECTOR start, DirectX::FXMVECTOR end) const;
 
-    // 既存：球スイープ（水平移動向けの簡易版）
+    // 球スイープ（水平移動向けの簡易版）
     RayHit SweepSphereAABB(DirectX::FXMVECTOR start, DirectX::FXMVECTOR end, float radius) const;
 
-    // 既存：接地（カプセル下端の押し上げ量）
+    // 接地（カプセル下端の押し上げ量）
     float ResolveCapsuleGround(const DirectX::XMFLOAT3& pos, float radius, float halfHeight) const;
 
-    // ★追加：天井（カプセル上端の押し下げ量）
+    // 天井（カプセル上端の押し下げ量）
     float ResolveCapsuleCeiling(const DirectX::XMFLOAT3& pos, float radius, float halfHeight) const;
 
-    // ★追加：AABB 配列の const 参照（円 vs AABB の押し出しに使用）
+    // AABB 配列の const 参照（円 vs AABB の押し出しに使用）
     const std::vector<AABB>& StaticAABBs() const { return m_staticAABBs; }
 
 private:

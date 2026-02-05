@@ -63,5 +63,5 @@ private:
     float m_orbitPitch = DirectX::XMConvertToRadians(15.0f);
     float m_orbitPitchMin = DirectX::XMConvertToRadians(-30.0f);
     float m_orbitPitchMax = DirectX::XMConvertToRadians(60.0f);
-    float m_orbitHeight = -0.5f; // šˆÈ‘O‚Ì 1.5f ‚©‚ç­‚µ’á‚­
+    float m_orbitHeight = 0.5f; // šˆÈ‘O‚Ì 1.5f ‚©‚ç­‚µ’á‚­
 };

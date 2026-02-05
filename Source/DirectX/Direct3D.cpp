@@ -64,7 +64,7 @@ void Direct3D::RenderFrame()
     // 不透明描画ステート（3D描く場合に備えて先に適用しておく）
     m_states.BindDefaultOpaque(m_context);
 
-    // --- ★ここから分岐：Play 以外は3D非表示＋中央文字のみ ---
+    // ここから分岐：Play 以外は3D非表示＋中央文字のみ ---
     if (cur != GameSceneID::Play)
     {
         if (cur == GameSceneID::Select && m_texSelectBG >= 0)
@@ -129,7 +129,7 @@ void Direct3D::RenderFrame()
         return;
     }
 
-    // --- ★ここからPlayのみ：従来どおりプレイヤー/カメラ更新＋3D描画 ---
+    // ここからPlayのみ：従来どおりプレイヤー/カメラ更新＋3D描画 ---
 
     // 5) プレイヤー更新（移動・ジャンプ・接地）
     m_player.Update(m_input, m_camera, m_physics, dt);
@@ -415,58 +415,64 @@ bool Direct3D::InitEngineObjects()
     }
 
     // ===========================
-    //  プレイヤーのスポーン（必ず床の上）
+    // プレイヤーのスポーン（床の上）
     // ===========================
     const PlayerSpawnConfig& cfg = m_game.PlayerSpawn();
 
-    // 物理カプセル値（Player::SetCapsule と一致必須）
-    const float kPlayerRadius = 0.25f;
-    const float kPlayerHalfHeight = 1.75f;
+    // まずは仮スポーン（Yは高めにしておく）
+    DirectX::XMFLOAT3 tempSpawn = cfg.position;
+    tempSpawn.y = cfg.position.y + 5.0f;
 
-    // XZは設定値を使う
-    DirectX::XMFLOAT3 physSpawn = cfg.position;
-
-    // そのXZ直下で「最も高い床面(topY)」を探す
-    float bestTopY = -FLT_MAX;
-    for (const auto& box : m_physics.StaticAABBs())
-    {
-        if (physSpawn.x + kPlayerRadius < box.min.x) continue;
-        if (physSpawn.x - kPlayerRadius > box.max.x) continue;
-        if (physSpawn.z + kPlayerRadius < box.min.z) continue;
-        if (physSpawn.z - kPlayerRadius > box.max.z) continue;
-
-        bestTopY = std::max(bestTopY, box.max.y);
-    }
-
-    // 床が見つかったら「カプセル中心」を床の上に置く
-    if (bestTopY > -FLT_MAX / 2.0f)
-    {
-        physSpawn.y = bestTopY + (kPlayerHalfHeight + kPlayerRadius) + 0.05f; // 少し余裕
-    }
-    else
-    {
-        // 念のため：床が見つからない時は高めに出す（落下してもOK）
-        physSpawn.y = cfg.position.y + 5.0f;
-    }
-
-    // Spawn（最初のモデル位置は何でもいいが、とりあえず物理中心Yで）
-    if (auto* pObj = m_spawner->SpawnFBX(L"Player", physSpawn, cfg.scale, 0, L"Player"))
+    if (auto* pObj = m_spawner->SpawnFBX(L"Player", tempSpawn, cfg.scale, 0, L"Player"))
     {
         if (Model* mdl = pObj->GetModel())
             mdl->SetRotationEuler({ 0.0f, cfg.yawDeg, 0.0f });
 
         m_player.Attach(pObj);
-        m_player.SetCapsule(kPlayerRadius, kPlayerHalfHeight);
+
+        // 固定値をやめて、モデルのローカルAABBからカプセルを自動設定
+        // これで「頭当たり判定が見た目より大きくてくぐれない」問題を潰す
+        m_player.FitCapsuleToModel(/*padding*/0.06f, /*maxRadius*/0.35f);
+
+        // 確定したカプセルで床の上に中心を置き直す
+        const float r = m_player.Radius();
+        const float hh = m_player.HalfHeight();
+
+        DirectX::XMFLOAT3 physSpawn = cfg.position;
+
+        // そのXZ直下で「最も高い床面(topY)」を探す
+        float bestTopY = -FLT_MAX;
+        for (const auto& box : m_physics.StaticAABBs())
+        {
+            if (physSpawn.x + r < box.min.x) continue;
+            if (physSpawn.x - r > box.max.x) continue;
+            if (physSpawn.z + r < box.min.z) continue;
+            if (physSpawn.z - r > box.max.z) continue;
+            bestTopY = std::max(bestTopY, box.max.y);
+        }
+
+        if (bestTopY > -FLT_MAX / 2.0f)
+        {
+            // カプセル中心を床の上へ（少し余裕）
+            physSpawn.y = bestTopY + (hh + r) + 0.05f;
+        }
+        else
+        {
+            // 床が見つからない場合は高め
+            physSpawn.y = cfg.position.y + 5.0f;
+        }
+
         m_player.SetMoveSpeed(4.0f);
         m_player.SetJumpSpeed(6.0f);
         m_player.Reset();
 
-        // 最終的な物理スポーンを確定（モデル原点は Player 側が自動補正）
+        // 最終確定（モデル原点は Player 側が自動補正）
         m_player.SetPhysicsPosition(physSpawn);
     }
 
     return true;
 }
+
 
 bool Direct3D::Resize(UINT width, UINT height)
 {
