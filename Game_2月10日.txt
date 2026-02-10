@@ -442,8 +442,16 @@ void Player::Attach(GameObject* obj)
     // ※ すぐ SetPhysicsPosition で上書きされる運用を想定
     if (m_obj && m_obj->GetModel())
     {
-        m_physPos = m_obj->GetModel()->GetPosition();
+        Model* mdl = m_obj->GetModel();
+
+        // 先にオフセットを計算（m_radius/m_halfHeight を使う）
         RecalcModelOffsets();
+
+        XMFLOAT3 origin = mdl->GetPosition();
+        m_physPos = origin;
+        m_physPos.y = origin.y + m_modelCenterYFromOrigin;
+
+        // 描画位置へ反映
         ApplyToModel();
     }
 
@@ -541,60 +549,94 @@ void Player::ResolveWall(const PhysicsWorld& physics, XMFLOAT3& pos)
     }
 }
 
-//----------------------------------------------
-// 足元をブロック上面に固定（埋まり防止の最重要処理）
-//----------------------------------------------
+//--------------------------------------------------
+// 修正: std::min の型一致問題と dt 未定義エラーの修正
+//--------------------------------------------------
 void Player::ResolveGround(const PhysicsWorld& physics, DirectX::XMFLOAT3& pos, const DirectX::XMFLOAT3& prevPos)
 {
-    // 上昇中に床へ吸われるのを防ぐ（必要なら残す）
-    if (m_velY > 0.0f)
-    {
-        m_onGround = false;
-        return;
-    }
+   // 上昇中に床へ吸われるのを防ぐ（必要なら残す）
+   if (m_velY > 0.0f)
+   {
+       m_onGround = false;
+       return;
+   }
 
-    const float offset = (m_halfHeight + m_radius);
-    const float prevFootY = prevPos.y - offset;
-    const float currFootY = pos.y - offset;
+   const float offset = (m_halfHeight + m_radius);
+   const float prevFootY = prevPos.y - offset;
+   const float currFootY = pos.y - offset;
 
-    float bestTopY = -FLT_MAX;
-    bool grounded = false;
+   float bestTopY = -FLT_MAX;
+   bool grounded = false;
 
-    const float snap = 0.12f; // 着地許容（調整可：0.05～0.2）
-    const float eps = 1e-4f;
+   const float snap = 0.12f; // 着地許容（調整可：0.05～0.2）
+   const float eps = 1e-4f;
 
-    for (const auto& aabb : physics.StaticAABBs())
-    {
-        // XZ 判定（半径込み）
-        if (pos.x + m_radius < aabb.min.x) continue;
-        if (pos.x - m_radius > aabb.max.x) continue;
-        if (pos.z + m_radius < aabb.min.z) continue;
-        if (pos.z - m_radius > aabb.max.z) continue;
+   for (const auto& aabb : physics.StaticAABBs())
+   {
+       // XZ 判定（半径込み）
+       if (pos.x + m_radius < aabb.min.x) continue;
+       if (pos.x - m_radius > aabb.max.x) continue;
+       if (pos.z + m_radius < aabb.min.z) continue;
+       if (pos.z - m_radius > aabb.max.z) continue;
 
-        const float topY = aabb.max.y;
+       const float topY = aabb.max.y;
 
-        // 「前フレームで床より上にいて」→「今フレームで床面に到達/通過」したときだけ着地
-        const bool wasAbove = (prevFootY >= topY - eps);
-        const bool nowBelowOrNear = (currFootY <= topY + snap);
+       // 「前フレームで床より上にいて」→「今フレームで床面に到達/通過」したときだけ着地
+       const bool wasAbove = (prevFootY >= topY - eps);
+       const bool nowBelowOrNear = (currFootY <= topY + snap);
 
-        if (wasAbove && nowBelowOrNear)
-        {
-            bestTopY = std::max(bestTopY, topY);
-            grounded = true;
-        }
-    }
+       if (wasAbove && nowBelowOrNear)
+       {
+           bestTopY = std::max(bestTopY, topY);
+           grounded = true;
+       }
+   }
 
-    if (grounded)
-    {
-        // 床上に固定（埋まり防止）
-        pos.y = bestTopY + offset;
-        m_velY = 0.0f;
-        m_onGround = true;
-    }
-    else
-    {
-        m_onGround = false;
-    }
+   if (grounded)
+   {
+       // 床上に固定（埋まり防止）
+       pos.y = bestTopY + offset;
+       m_velY = 0.0f;
+       m_onGround = true;
+   }
+   else
+   {
+       m_onGround = false;
+
+       // フォールバックスナップ：足元がブロック厚み(min.y..max.y)に入り込んだら上面に強制吸着
+       //    - 角/境界ですり抜け判定になったフレームでも、足元がAABB内部に潜れば救う
+       const float offset = (m_halfHeight + m_radius);
+       const float currFootY = pos.y - offset;
+       const float epsXZ = 1e-4f;
+       const float epsY = 1e-4f;
+       bool snapped = false;
+       float snapTopY = -FLT_MAX;
+
+       for (const auto& aabb : physics.StaticAABBs())
+       {
+           // XZ: 足元の水平位置が AABB 内（半径ぶん広げ）にあるか
+           if (pos.x + m_radius < aabb.min.x - epsXZ) continue;
+           if (pos.x - m_radius > aabb.max.x + epsXZ) continue;
+           if (pos.z + m_radius < aabb.min.z - epsXZ) continue;
+           if (pos.z - m_radius > aabb.max.z + epsXZ) continue;
+
+           // Y: 足元が AABB の「厚み」(min.y..max.y) の間に入り込んでいないか
+           //    → 入っていたら、上面(max.y)に吸着させる
+           if (currFootY > aabb.min.y - epsY && currFootY < aabb.max.y + epsY)
+           {
+                // ※ 複数AABBがあり得るので、最も高い上面へスナップ
+                snapTopY = std::max(snapTopY, aabb.max.y);
+                snapped = true;
+               
+           }
+       }
+       if (snapped)
+       {
+           pos.y = snapTopY + offset; // ブロック上へ強制復帰
+           m_velY = 0.0f;
+           m_onGround = true;
+       }
+   }
 }
 
 void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics, double dt)
@@ -603,7 +645,7 @@ void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics
     Model* mdl = m_obj->GetModel();
 
     // 物理位置（カプセル中心）を基準にする
-    XMFLOAT3 p = mdl->GetPosition();
+    XMFLOAT3 p = m_physPos;
     const float dts = static_cast<float>(dt);
 
     // 前フレーム位置の確保（初回だけ現在位置で初期化）
@@ -684,6 +726,45 @@ void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics
     m_prevPhys = p;
 }
 
+// モデルのローカルAABBからカプセルを自動フィット
+void Player::FitCapsuleToModel(float padding, float maxRadius)
+{
+    if (!m_obj || !m_obj->GetModel()) return;
+
+    Model* mdl = m_obj->GetModel();
+
+    XMFLOAT3 lmin{}, lmax{};
+    mdl->GetLocalBounds(lmin, lmax); // ローカルAABB
+
+    const XMFLOAT3 s = mdl->GetScale();
+
+    // ローカルAABB寸法（スケール反映）
+    const float widthX = (lmax.x - lmin.x) * s.x;
+    const float widthZ = (lmax.z - lmin.z) * s.z;
+    const float heightY = (lmax.y - lmin.y) * s.y;
+
+    // 半径：XZの太さから決める（太い方の半分）
+    float r = 0.5f * (widthX > widthZ ? widthX : widthZ);
+    r = std::min(r, maxRadius);
+
+    // paddingで少し小さめに（くぐりやすくする）
+    r = std::max(0.05f, r - padding);
+
+    // カプセル全高 = 2*(halfHeight + radius)
+    // halfHeight = height/2 - radius
+    float hh = 0.5f * heightY - r;
+
+    // 極端に小さくならないよう下限
+    hh = std::max(0.10f, hh - padding);
+
+    m_radius = r;
+    m_halfHeight = hh;
+
+    // オフセット再計算 → モデル反映
+    RecalcModelOffsets();
+    ApplyToModel();
+
+}
 
 
 
@@ -730,6 +811,13 @@ public:
 
     // 入力に応じた移動・ジャンプ・物理接地
     void Update(const Input& input, const Camera& cam, PhysicsWorld& physics, double dt);
+    
+    // モデルのローカルAABBからカプセルを自動設定
+    void FitCapsuleToModel(float padding = 0.06f, float maxRadius = 0.35f);
+    
+    // 現在の物理カプセル値を取得
+    float Radius() const { return m_radius; }
+    float HalfHeight() const { return m_halfHeight; }
 
 private:
     GameObject* m_obj = nullptr;
@@ -839,6 +927,172 @@ public:
     void Update(const Input& input, double /*dt*/) override;
     GameSceneState GetState() const override;
 };
+
+
+
+
+//Source/Game/StageCSV.h
+#pragma once
+#include <string>
+#include <vector>
+#include <fstream>
+#include <sstream>
+#include <algorithm>
+#include <cctype>
+#include <windows.h>
+#include <cstdio>
+#include <DirectXMath.h>
+
+//==================================================
+// StageCSV
+// 役割：CSVからステージ配置データを読み込む
+// 対応：
+//==================================================
+
+// 1行 = 1配置
+struct StageItem
+{
+    std::wstring key;
+    DirectX::XMFLOAT3 pos{ 0,0,0 };
+    DirectX::XMFLOAT3 scale{ 1,1,1 };
+    DirectX::XMFLOAT3 rotDeg{ 0,0,0 };
+    int layer = 0;
+    std::wstring tag;
+    bool collider = true;
+};
+
+// 文字列trim
+inline std::string Trim(std::string s)
+{
+    auto notSpace = [](unsigned char c) { return !std::isspace(c); };
+    s.erase(s.begin(), std::find_if(s.begin(), s.end(), notSpace));
+    s.erase(std::find_if(s.rbegin(), s.rend(), notSpace).base(), s.end());
+    return s;
+}
+
+inline std::string StripQuotes(std::string s)
+{
+    s = Trim(s);
+
+    // 行全体/セル全体が "..." なら剥がす
+    if (s.size() >= 2 && s.front() == '"' && s.back() == '"')
+        s = s.substr(1, s.size() - 2);
+
+    // 片側だけ残るケースも保険で除去
+    if (!s.empty() && s.front() == '"') s.erase(s.begin());
+    if (!s.empty() && s.back() == '"') s.pop_back();
+
+    return Trim(s);
+}
+
+inline bool IsNumberLike(const std::string& s)
+{
+    if (s.empty()) return false;
+    char c = s[0];
+    return (c == '+' || c == '-' || c == '.' || (c >= '0' && c <= '9'));
+}
+
+inline bool ParseBoolLike(const std::string& s, bool defaultValue)
+{
+    std::string t = Trim(s);
+    std::transform(t.begin(), t.end(), t.begin(),
+        [](unsigned char c) { return (char)std::tolower(c); });
+
+    if (t == "1" || t == "true" || t == "yes" || t == "on")  return true;
+    if (t == "0" || t == "false" || t == "no" || t == "off") return false;
+    return defaultValue;
+}
+
+inline std::wstring ToWide(const std::string& s)
+{
+    if (s.empty()) return L"";
+    int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
+    if (len <= 1) return L"";
+    std::wstring out(len - 1, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, out.data(), len);
+    return out;
+}
+
+class StageCSV
+{
+public:
+    // 読み込み：失敗したらfalse
+    static bool Load(const std::wstring& path, std::vector<StageItem>& outItems)
+    {
+        outItems.clear();
+    
+        // wifstreamで開く（ASCII前提ならこれでOK）
+        std::ifstream ifs(std::string(path.begin(), path.end()));
+        if (!ifs.is_open()) return false;
+    
+        std::string line;
+        while (std::getline(ifs, line))
+        {
+
+            // CRLF対策：末尾\rを除去
+            if (!line.empty() && line.back() == '\r')
+                line.pop_back();
+
+            line = StripQuotes(line);
+
+            // 行内コメントを削除
+            auto hashPos = line.find('#');
+            if (hashPos != std::string::npos)
+                line = line.substr(0, hashPos);
+
+            line = Trim(line);
+            if (line.empty()) continue;
+
+            // 先頭の # コメント行は無視
+            if (!line.empty() && line[0] == '#')continue;
+
+            std::vector<std::string> cols;
+            {
+                std::stringstream ss(line);
+                std::string cell;
+                while (std::getline(ss, cell, ','))
+                {
+                    cols.push_back(StripQuotes(cell));
+                }
+            }
+
+            // UTF-8 BOM除去
+            if (!cols.empty() && cols[0].size() >= 3 &&
+                (unsigned char)cols[0][0] == 0xEF &&
+                (unsigned char)cols[0][1] == 0xBB &&
+                (unsigned char)cols[0][2] == 0xBF)
+            {
+                cols[0] = cols[0].substr(3);
+            }
+
+            // ヘッダー判定：2列目が数値っぽくなければヘッダー扱いでスキップ
+            if (cols.size() >= 2 && !IsNumberLike(cols[1])) continue;
+
+            // 最低限12列
+            // key, px,py,pz, sx,sy,sz, rx,ry,rz, layer, tag
+            if (cols.size() < 12) continue;
+    
+            StageItem it;
+            it.key = ToWide(cols[0]);
+            it.pos = { std::stof(cols[1]), std::stof(cols[2]), std::stof(cols[3]) };
+            it.scale = { std::stof(cols[4]), std::stof(cols[5]), std::stof(cols[6]) };
+            it.rotDeg = { std::stof(cols[7]), std::stof(cols[8]), std::stof(cols[9]) };
+            it.layer = std::stoi(cols[10]);
+            it.tag = ToWide(cols[11]);
+    
+            it.collider = true;
+            if (cols.size() >= 13)
+            {
+                // "1"ならtrue, それ以外はfalse にする簡易版
+                it.collider = ParseBoolLike(cols[12], true);
+            }
+    
+            outItems.push_back(it);
+        }
+        return true;
+    }
+};
+
 
 
 
@@ -1006,7 +1260,6 @@ private:
     GameSceneID m_current{ GameSceneID::Title };
     std::unordered_map<GameSceneID, std::unique_ptr<GameSceneBase>> m_scenes;
 };
-
 
 
 
@@ -1180,7 +1433,6 @@ struct GameSceneState
     bool  moveEnable[3]{ false, false, false };   // X, Y, Z の順
     float moveSpeed3[3]{ 0.0f, 0.0f, 0.0f };      // 単位/秒
 };
-
 
 
 

@@ -345,11 +345,12 @@ bool Direct3D::InitEngineObjects()
     // テクスチャ群の読み込み
     {
         m_textures.Release();
-        if (!m_textures.Initialize(m_device, L"Assets\\Dirt.png"))    return false;
-        if (!m_textures.AddFromFile(m_device, L"Assets\\Stone_2.png")) return false;
-        if (!m_textures.AddFromFile(m_device, L"Assets\\Stone_1.png")) return false; // idx=2
+        if (!m_textures.Initialize (m_device, L"Assets\\Dirt.png"))      return false;
+        if (!m_textures.AddFromFile(m_device, L"Assets\\Stone_2.png"))  return false;
+        if (!m_textures.AddFromFile(m_device, L"Assets\\Stone_1.png"))  return false; // idx=2
         if (!m_textures.AddFromFile(m_device, L"Assets\\Water.png"))    return false; // idx=3
         if (!m_textures.AddFromFile(m_device, L"Assets\\Grass.png"))    return false; // idx=4
+        if (!m_textures.AddFromFile(m_device, L"Assets\\10YEN.png"))    return false; // idx=5
 
         // フルスクリーン用
         if (!m_shaderFSQ.Initialize(m_device, L"Shader\\FullscreenBG.hlsl",
@@ -371,7 +372,8 @@ bool Direct3D::InitEngineObjects()
     m_spawner = std::make_unique<AssetSpawner>(m_device, &m_shaderBasic, &m_cb, &m_textures, &m_objects);
     m_spawner->Register(L"Player", AssetSpawner::FbxAssetDesc{ L"Assets\\player_model.fbx", /*texIndex*/3 });
     m_spawner->Register(L"Ground", AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/1 });
-    m_spawner->Register(L"Crate", AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",         /*texIndex*/2 });
+    m_spawner->Register(L"Crate" , AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/2 });
+    m_spawner->Register(L"Coin"  , AssetSpawner::FbxAssetDesc{ L"Assets\\10Yen.fbx",        /*texIndex*/5 });
 
     //    地面用ブロック（見た目=当たり）：例として原点付近に 1m 立方体を配置
     //    以前の AddStaticAABB({-0.5,-0.5,0.0},{0.5,0.5,1.0}) は削除！

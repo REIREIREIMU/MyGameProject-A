@@ -129,60 +129,94 @@ void Player::ResolveWall(const PhysicsWorld& physics, XMFLOAT3& pos)
     }
 }
 
-//----------------------------------------------
-// 足元をブロック上面に固定（埋まり防止の最重要処理）
-//----------------------------------------------
+//--------------------------------------------------
+// 修正: std::min の型一致問題と dt 未定義エラーの修正
+//--------------------------------------------------
 void Player::ResolveGround(const PhysicsWorld& physics, DirectX::XMFLOAT3& pos, const DirectX::XMFLOAT3& prevPos)
 {
-    // 上昇中に床へ吸われるのを防ぐ（必要なら残す）
-    if (m_velY > 0.0f)
-    {
-        m_onGround = false;
-        return;
-    }
+   // 上昇中に床へ吸われるのを防ぐ（必要なら残す）
+   if (m_velY > 0.0f)
+   {
+       m_onGround = false;
+       return;
+   }
 
-    const float offset = (m_halfHeight + m_radius);
-    const float prevFootY = prevPos.y - offset;
-    const float currFootY = pos.y - offset;
+   const float offset = (m_halfHeight + m_radius);
+   const float prevFootY = prevPos.y - offset;
+   const float currFootY = pos.y - offset;
 
-    float bestTopY = -FLT_MAX;
-    bool grounded = false;
+   float bestTopY = -FLT_MAX;
+   bool grounded = false;
 
-    const float snap = 0.12f; // 着地許容（調整可：0.05～0.2）
-    const float eps = 1e-4f;
+   const float snap = 0.12f; // 着地許容（調整可：0.05～0.2）
+   const float eps = 1e-4f;
 
-    for (const auto& aabb : physics.StaticAABBs())
-    {
-        // XZ 判定（半径込み）
-        if (pos.x + m_radius < aabb.min.x) continue;
-        if (pos.x - m_radius > aabb.max.x) continue;
-        if (pos.z + m_radius < aabb.min.z) continue;
-        if (pos.z - m_radius > aabb.max.z) continue;
+   for (const auto& aabb : physics.StaticAABBs())
+   {
+       // XZ 判定（半径込み）
+       if (pos.x + m_radius < aabb.min.x) continue;
+       if (pos.x - m_radius > aabb.max.x) continue;
+       if (pos.z + m_radius < aabb.min.z) continue;
+       if (pos.z - m_radius > aabb.max.z) continue;
 
-        const float topY = aabb.max.y;
+       const float topY = aabb.max.y;
 
-        // 「前フレームで床より上にいて」→「今フレームで床面に到達/通過」したときだけ着地
-        const bool wasAbove = (prevFootY >= topY - eps);
-        const bool nowBelowOrNear = (currFootY <= topY + snap);
+       // 「前フレームで床より上にいて」→「今フレームで床面に到達/通過」したときだけ着地
+       const bool wasAbove = (prevFootY >= topY - eps);
+       const bool nowBelowOrNear = (currFootY <= topY + snap);
 
-        if (wasAbove && nowBelowOrNear)
-        {
-            bestTopY = std::max(bestTopY, topY);
-            grounded = true;
-        }
-    }
+       if (wasAbove && nowBelowOrNear)
+       {
+           bestTopY = std::max(bestTopY, topY);
+           grounded = true;
+       }
+   }
 
-    if (grounded)
-    {
-        // 床上に固定（埋まり防止）
-        pos.y = bestTopY + offset;
-        m_velY = 0.0f;
-        m_onGround = true;
-    }
-    else
-    {
-        m_onGround = false;
-    }
+   if (grounded)
+   {
+       // 床上に固定（埋まり防止）
+       pos.y = bestTopY + offset;
+       m_velY = 0.0f;
+       m_onGround = true;
+   }
+   else
+   {
+       m_onGround = false;
+
+       // フォールバックスナップ：足元がブロック厚み(min.y..max.y)に入り込んだら上面に強制吸着
+       //    - 角/境界ですり抜け判定になったフレームでも、足元がAABB内部に潜れば救う
+       const float offset = (m_halfHeight + m_radius);
+       const float currFootY = pos.y - offset;
+       const float epsXZ = 1e-4f;
+       const float epsY = 1e-4f;
+       bool snapped = false;
+       float snapTopY = -FLT_MAX;
+
+       for (const auto& aabb : physics.StaticAABBs())
+       {
+           // XZ: 足元の水平位置が AABB 内（半径ぶん広げ）にあるか
+           if (pos.x + m_radius < aabb.min.x - epsXZ) continue;
+           if (pos.x - m_radius > aabb.max.x + epsXZ) continue;
+           if (pos.z + m_radius < aabb.min.z - epsXZ) continue;
+           if (pos.z - m_radius > aabb.max.z + epsXZ) continue;
+
+           // Y: 足元が AABB の「厚み」(min.y..max.y) の間に入り込んでいないか
+           //    → 入っていたら、上面(max.y)に吸着させる
+           if (currFootY > aabb.min.y - epsY && currFootY < aabb.max.y + epsY)
+           {
+                // ※ 複数AABBがあり得るので、最も高い上面へスナップ
+                snapTopY = std::max(snapTopY, aabb.max.y);
+                snapped = true;
+               
+           }
+       }
+       if (snapped)
+       {
+           pos.y = snapTopY + offset; // ブロック上へ強制復帰
+           m_velY = 0.0f;
+           m_onGround = true;
+       }
+   }
 }
 
 void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics, double dt)
