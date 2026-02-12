@@ -138,6 +138,9 @@
     <ClInclude Include="Source\Game\StageCSV.h">
       <Filter>Source\Game\Scenes%28H%29</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Game\ItemManager.h">
+      <Filter>Source\Game\Scenes%28H%29</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Source\DirectX\Texture.cpp">

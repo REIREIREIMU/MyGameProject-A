@@ -27,6 +27,7 @@
 #include "Source/Game/AssetSpawner.h"     // 三役集約
 #include "Source/Game/Player.h"
 #include "Source/Game/Gravity.h"
+#include "Source/Game/ItemManager.h"
 
 //==================================================
 // Direct3D
@@ -83,6 +84,10 @@ private:
     PhysicsWorld  m_physics;
     RenderStateMG m_states;
     ShaderProgram m_shaderFSQ;    // 背景用
+    Inventory     m_inventory;
+    ItemManager   m_items;
+    double        m_pickupToastTimer = 0.0; // 取得トースト表示用
+    std::wstring  m_pickupToastText;        // 例: "GET: Coin!"
 
     // モデル（FBX のみ）
     Model m_modelFBX;

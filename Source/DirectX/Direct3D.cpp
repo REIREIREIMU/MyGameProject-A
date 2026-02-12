@@ -102,6 +102,12 @@ void Direct3D::RenderFrame()
             m_hud.AddLine(buf);
             swprintf_s(buf, L"Scene: %s", m_game.Scene().CurrentName());
             m_hud.AddLine(buf);
+            swprintf_s(buf, L"Coin: %d", m_inventory.Count(ItemType::Coin));
+            m_hud.AddLine(buf);
+            // 必要なら：残アイテム数
+            swprintf_s(buf, L"Coin (remain): %d", m_items.Remaining(ItemType::Coin));
+            m_hud.AddLine(buf);
+
             m_hud.Render(); // 左上
         }
 
@@ -138,11 +144,24 @@ void Direct3D::RenderFrame()
     auto playerPos = m_player.Position();
     m_camera.UpdateOrbitMouse(m_input, &m_physics, playerPos);
 
+    // 6.5) アイテム更新（回転・Pickup）
+    if (m_items.Update(m_player, dt)) {
+        // 取得があったフレーム：トースト表示
+        m_pickupToastTimer = 1.0;                   // 1秒表示
+        m_pickupToastText = L"GET: Coin!";          // 今は Coin 固定。拡張時は種別名にする
+    }
+
     // 7') シーン演出（回転/拡大/移動）を全オブジェクトに適用
     for (auto& obj : m_objects)
     {
         Model* mdl = obj.GetModel();
         if (!mdl) continue;
+
+        const std::wstring& tag = obj.GetTag();
+        const bool isItem = !tag.empty() && tag.rfind(L"Item", 0) == 0;
+        if (isItem) {
+            continue;
+        }
 
         TransformAccum& acc = m_objAccum[&obj];
 
@@ -184,7 +203,17 @@ void Direct3D::RenderFrame()
         m_hud.AddLine(buf);
         swprintf_s(buf, L"Scene: %s", m_game.Scene().CurrentName());
         m_hud.AddLine(buf);
+        swprintf_s(buf, L"Coin: %d", m_inventory.Count(ItemType::Coin));
+        m_hud.AddLine(buf);
+        // 必要なら：残アイテム数
+        swprintf_s(buf, L"Coin (remain): %d", m_items.Remaining(ItemType::Coin));
+        m_hud.AddLine(buf);
         m_hud.Render();
+    }
+
+    if (m_pickupToastTimer > 0.0) {
+        m_hud.RenderCentered(m_pickupToastText, /*scale*/0.08f, /*bold*/true);
+        m_pickupToastTimer -= dt;
     }
 
     // 8) 3D描画
@@ -388,25 +417,16 @@ bool Direct3D::InitEngineObjects()
             {
                 // 登録済みkeyかどうかは Spawn側でも弾かれるが、ここで弾いてもOK
                 // if (!m_spawner->Has(it.key)) continue;
-
+                
                 // 障害物としてPhysicsにAABB登録する（見た目一致）
-                if (it.collider)
-                {
-                    // 当たり判定あり
-                    m_spawner->SpawnObstacleFromModelBounds(
-                        it.key, it.pos, &m_physics,
-                        it.scale, it.rotDeg, it.layer, it.tag
-                    );
-                }
-                else
-                {
-                    // 当たり判定なし
-                    m_spawner->SpawnFBX(
-                        it.key, it.pos,
-                        it.scale, it.layer, it.tag
-                    );
-                }
+                if (!it.collider) continue;
+                m_spawner->SpawnObstacleFromModelBounds(
+                    it.key, it.pos, &m_physics, it.scale, it.rotDeg, it.layer, it.tag);
             }
+            // アイテム生成
+            m_items.Initialize(m_spawner.get(), &m_inventory);
+            m_items.SpawnFromCSV(items);
+
         }
         else
         {

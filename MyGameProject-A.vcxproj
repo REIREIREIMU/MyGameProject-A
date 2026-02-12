@@ -170,6 +170,7 @@
     <ClInclude Include="Source\Game\GameSceneManager.h" />
     <ClInclude Include="Source\Game\GameSceneState.h" />
     <ClInclude Include="Source\Game\Gravity.h" />
+    <ClInclude Include="Source\Game\ItemManager.h" />
     <ClInclude Include="Source\Game\Player.h" />
     <ClInclude Include="Source\Game\Play_Scene.h" />
     <ClInclude Include="Source\Game\Clear_Scene.h" />
