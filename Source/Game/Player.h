@@ -54,6 +54,7 @@ public:
     // HP/無敵
     void SetMaxHP(int hp) { m_maxHP = (hp > 0 ? hp : 1); m_hp = m_maxHP; }
     int  HP() const { return m_hp; }
+    void RestoreFullHP() { m_hp = m_maxHP; }
     bool IsInvincible() const { return m_invulnT > 0.0f; }
     float InvulnRemaining() const { return m_invulnT; }      // 無敵中点滅時間
     void SetInvulnDuration(float sec) { m_invulnDur = (sec > 0.0f ? sec : 0.0f); }
@@ -78,6 +79,19 @@ public:
         m_hp = std::max(0, m_hp - std::max(1, damage));
         m_invulnT = m_invulnDur;
         return true;
+    }
+
+    // 無敵・ノックバック・速度などをリセット
+    void ClearCombatState()
+    {
+        m_invulnT = 0.0f;
+        m_knockVX = 0.0f;
+        m_knockVZ = 0.0f;
+        m_knockT = 0.0f;
+        m_knockDur = 0.25f;
+        m_knockDisableInput = false;
+        m_velY = 0.0f;           // Y速度も安全側に
+        m_onGround = false;      // 状態は再配置時に確定
     }
 
 private:

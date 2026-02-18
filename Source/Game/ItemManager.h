@@ -91,6 +91,12 @@ public:
         m_hasSpawned = false;
     }
 
+    void Clear() {
+        m_items.clear();
+        m_timeAccum = 0.0f;
+        m_hasSpawned = false;
+    }
+
     // CSV から "Item" 行のみ抽出してスポーン（collider==true は除外）
     void SpawnFromCSV(const std::vector<StageItem>& rows) {
         if (!m_spawner) return;
@@ -219,12 +225,6 @@ public:
         int n = 0;
         for (const auto& it : m_items) if (!it.collected && it.type == t) ++n;
         return n;
-    }
-
-    void Clear() {
-        m_items.clear();
-        m_timeAccum = 0.0f;
-        m_hasSpawned = false;
     }
 
 private:

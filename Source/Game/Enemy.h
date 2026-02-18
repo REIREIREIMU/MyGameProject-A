@@ -27,6 +27,12 @@ public:
         m_hasSpawned = false;
     }
 
+    void Clear()
+    {
+        m_enemies.clear();
+        m_hasSpawned = false;
+    }
+
     // CSV から tag="Enemy" 始まりの行をスポーン（collider=false 推奨）
     void SpawnFromCSV(const std::vector<StageItem>& rows) {
         if (!m_spawner || m_hasSpawned) return;
