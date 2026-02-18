@@ -28,6 +28,7 @@
 #include "Source/Game/Player.h"
 #include "Source/Game/Gravity.h"
 #include "Source/Game/ItemManager.h"
+#include "Source/Game/Enemy.h" 
 
 //==================================================
 // Direct3D
@@ -104,6 +105,9 @@ private:
     // 資産登録・生成（集約）
     std::unique_ptr<AssetSpawner> m_spawner;
     Player                        m_player;
+    Enemy m_enemies;            // 敵管理
+    double m_damageToastTimer = 0.0;   // ダメージトースト
+    std::wstring m_damageToastText;    // "HIT!" など
 
     // D3D 初期化ヘルパ
     bool CreateDeviceAndSwapChain();

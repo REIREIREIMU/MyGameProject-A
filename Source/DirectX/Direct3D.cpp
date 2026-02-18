@@ -151,6 +151,13 @@ void Direct3D::RenderFrame()
         m_pickupToastText = L"GET: Coin!";          // 今は Coin 固定。拡張時は種別名にする
     }
 
+    // 6.6) 敵更新：当たり→ダメージ→無敵
+    if (m_enemies.Update(m_player, dt)) {
+        // ダメージが入ったフレームだけ
+        m_damageToastTimer = 0.7;
+        m_damageToastText = L"HIT!";
+    }
+
     // 7') シーン演出（回転/拡大/移動）を全オブジェクトに適用
     for (auto& obj : m_objects)
     {
@@ -205,15 +212,31 @@ void Direct3D::RenderFrame()
         m_hud.AddLine(buf);
         swprintf_s(buf, L"Coin: %d", m_inventory.Count(ItemType::Coin));
         m_hud.AddLine(buf);
+
         // 必要なら：残アイテム数
         swprintf_s(buf, L"Coin (remain): %d", m_items.Remaining(ItemType::Coin));
         m_hud.AddLine(buf);
+
+        // HP 表示
+        std::wstring hpBar = L"HP: ";
+        for (int i = 0; i < m_player.HP(); ++i) hpBar += L"♥";
+        m_hud.AddLine(hpBar);
+
         m_hud.Render();
     }
 
     if (m_pickupToastTimer > 0.0) {
         m_hud.RenderCentered(m_pickupToastText, /*scale*/0.08f, /*bold*/true);
         m_pickupToastTimer -= dt;
+    }
+
+    if (m_damageToastTimer > 0.0) {
+        m_hud.RenderCentered(m_damageToastText, 0.10f, true);
+        m_damageToastTimer -= dt;
+    }
+
+    if (m_player.HP() <= 0 && cur == GameSceneID::Play) {
+        m_game.Scene().SwitchTo(GameSceneID::GameOver);
     }
 
     // 8) 3D描画
@@ -403,6 +426,7 @@ bool Direct3D::InitEngineObjects()
     m_spawner->Register(L"Ground", AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/1 });
     m_spawner->Register(L"Crate" , AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/2 });
     m_spawner->Register(L"Coin"  , AssetSpawner::FbxAssetDesc{ L"Assets\\10Yen.fbx",        /*texIndex*/5 });
+    m_spawner->Register(L"Enemy", AssetSpawner::FbxAssetDesc{ L"Assets\\Enemy.fbx",         /*texIndex*/2 });
 
     //    地面用ブロック（見た目=当たり）：例として原点付近に 1m 立方体を配置
     //    以前の AddStaticAABB({-0.5,-0.5,0.0},{0.5,0.5,1.0}) は削除！
@@ -427,6 +451,9 @@ bool Direct3D::InitEngineObjects()
             m_items.Initialize(m_spawner.get(), &m_inventory);
             m_items.SpawnFromCSV(items);
 
+            // 敵生成
+            m_enemies.Initialize(m_spawner.get());
+            m_enemies.SpawnFromCSV(items);
         }
         else
         {
@@ -484,6 +511,8 @@ bool Direct3D::InitEngineObjects()
             physSpawn.y = cfg.position.y + 5.0f;
         }
 
+        m_player.SetMaxHP(3);
+        m_player.SetInvulnDuration(1.5f);
         m_player.SetMoveSpeed(4.0f);
         m_player.SetJumpSpeed(6.0f);
         m_player.Reset();

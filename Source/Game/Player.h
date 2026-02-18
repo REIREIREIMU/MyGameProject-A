@@ -4,6 +4,8 @@
 #include "Source/DirectX/Camera.h"
 #include "Source/Game/Gravity.h"
 #include <algorithm>
+#undef max
+#undef min
 
 //==================================================
 // Player
@@ -48,6 +50,20 @@ public:
     float Radius() const { return m_radius; }
     float HalfHeight() const { return m_halfHeight; }
 
+    // HP/無敵
+    void SetMaxHP(int hp) { m_maxHP = (hp > 0 ? hp : 1); m_hp = m_maxHP; }
+    int  HP() const { return m_hp; }
+    bool IsInvincible() const { return m_invulnT > 0.0f; }
+    void SetInvulnDuration(float sec) { m_invulnDur = (sec > 0.0f ? sec : 0.0f); }
+
+    // ダメージ適用（無敵中ならfalseで何もしない）
+    bool TryHit(int damage = 1) {
+        if (IsInvincible()) return false;
+        m_hp = std::max(0, m_hp - std::max(1, damage));
+        m_invulnT = m_invulnDur;
+        return true;
+    }
+
 private:
     GameObject* m_obj = nullptr;
     Gravity     m_gravity;
@@ -60,6 +76,12 @@ private:
     float m_jumpInitial = 5.5f;  // m/s
     float m_velY = 0.0f;
     bool  m_onGround = false;
+
+    // HP/無敵
+    int   m_maxHP = 3;
+    int   m_hp = 3;
+    float m_invulnT = 0.0f;  // 残り無敵秒
+    float m_invulnDur = 1.5f;  // 無敵時間（秒）
 
     // 物理位置（カプセル中心）
     DirectX::XMFLOAT3 m_physPos{ 0,0,0 };

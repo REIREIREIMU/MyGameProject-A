@@ -5,11 +5,7 @@
 #include <cfloat>   // FLT_MAX
 #include <algorithm>
 
-#undef max
-#undef min
-
 using namespace DirectX;
-
 
 //--------------------------------------------------
 // Attach：ModelのローカルAABBから「原点→足元/中心」オフセットを自動計算
@@ -222,6 +218,12 @@ void Player::ResolveGround(const PhysicsWorld& physics, DirectX::XMFLOAT3& pos, 
 void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics, double dt)
 {
     if (!m_obj || !m_obj->GetModel()) return;
+
+    // 無敵タイマの減衰
+    if (m_invulnT > 0.0f) {
+        m_invulnT = std::max(0.0f, m_invulnT - static_cast<float>(dt));
+    }
+
     Model* mdl = m_obj->GetModel();
 
     // 物理位置（カプセル中心）を基準にする

@@ -162,6 +162,7 @@
     <ClInclude Include="Source\DirectX\Texture.h" />
     <ClInclude Include="Source\DirectX\TransformCB.h" />
     <ClInclude Include="Source\Game\AssetSpawner.h" />
+    <ClInclude Include="Source\Game\Enemy.h" />
     <ClInclude Include="Source\Game\GameApp.h" />
     <ClInclude Include="Source\Game\GameDirector.h" />
     <ClInclude Include="Source\Game\GameOver_Scene.h" />
