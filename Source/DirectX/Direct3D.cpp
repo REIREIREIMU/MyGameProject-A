@@ -242,6 +242,22 @@ void Direct3D::RenderFrame()
     // 8) 3D描画
     for (auto& obj : m_objects)
     {
+        // 点滅判定
+        const std::wstring& tag = obj.GetTag();
+        const bool isPlayer = (!tag.empty() && tag == L"Player");
+        if (isPlayer && m_player.IsInvincible())
+        {
+            const float t = m_player.InvulnRemaining();
+            const float period = 0.10f;           // 点滅時間0.1秒
+            const float half = period * 0.5f;
+            const float phase = std::fmod(t, period);
+            const bool visible = (phase < half);
+            if (!visible) {
+                // このフレームは描かない
+                continue;
+            }
+        }
+
         obj.Update(m_input, static_cast<float>(dt));
         obj.Render(m_context, m_camera);
     }

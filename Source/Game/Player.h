@@ -4,6 +4,7 @@
 #include "Source/DirectX/Camera.h"
 #include "Source/Game/Gravity.h"
 #include <algorithm>
+#include <cmath>
 #undef max
 #undef min
 
@@ -54,7 +55,22 @@ public:
     void SetMaxHP(int hp) { m_maxHP = (hp > 0 ? hp : 1); m_hp = m_maxHP; }
     int  HP() const { return m_hp; }
     bool IsInvincible() const { return m_invulnT > 0.0f; }
+    float InvulnRemaining() const { return m_invulnT; }      // 無敵中点滅時間
     void SetInvulnDuration(float sec) { m_invulnDur = (sec > 0.0f ? sec : 0.0f); }
+
+    // ノックバック
+    void ApplyKnockback(float dirX, float dirZ, float power = 4.5f, float dur = 0.25f) {
+        // 方向の正規化（念のため）
+        const float len = std::sqrt(dirX * dirX + dirZ * dirZ);
+        if (len > 1e-6f) {
+            dirX /= len; dirZ /= len;
+        }
+        m_knockVX = dirX * power;
+        m_knockVZ = dirZ * power;
+        m_knockT = dur;
+        m_knockDur = std::max(1e-4f, dur);
+        m_knockDisableInput = true; // ノックバック中は入力移動を抑制
+    }
 
     // ダメージ適用（無敵中ならfalseで何もしない）
     bool TryHit(int damage = 1) {
@@ -82,6 +98,13 @@ private:
     int   m_hp = 3;
     float m_invulnT = 0.0f;  // 残り無敵秒
     float m_invulnDur = 1.5f;  // 無敵時間（秒）
+
+    // ノックバック用
+    float m_knockVX = 0.0f;
+    float m_knockVZ = 0.0f;
+    float m_knockT = 0.0f;      // 残り時間
+    float m_knockDur = 0.25f;   // 総時間
+    bool  m_knockDisableInput = false;
 
     // 物理位置（カプセル中心）
     DirectX::XMFLOAT3 m_physPos{ 0,0,0 };

@@ -219,16 +219,33 @@ void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics
 {
     if (!m_obj || !m_obj->GetModel()) return;
 
+    Model* mdl = m_obj->GetModel();
+
     // 無敵タイマの減衰
     if (m_invulnT > 0.0f) {
         m_invulnT = std::max(0.0f, m_invulnT - static_cast<float>(dt));
     }
 
-    Model* mdl = m_obj->GetModel();
+    // ノックバック減衰
+    const float dts = static_cast<float>(dt);
+    float kbx = 0.0f, kbz = 0.0f;
+    if (m_knockT > 0.0f) {
+        const float t = m_knockT / m_knockDur;      // 1→0
+        const float damp = 0.85f;                   // 毎フレ減速（調整可）
+        kbx = m_knockVX * dts;
+        kbz = m_knockVZ * dts;
+        m_knockVX *= damp;
+        m_knockVZ *= damp;
+        m_knockT -= dts;
+        if (m_knockT <= 0.0f) {
+            m_knockVX = m_knockVZ = 0.0f;
+            m_knockT = 0.0f;
+            m_knockDisableInput = false;            // 入力復帰
+        }
+    }
 
     // 物理位置（カプセル中心）を基準にする
     XMFLOAT3 p = m_physPos;
-    const float dts = static_cast<float>(dt);
 
     // 前フレーム位置の確保（初回だけ現在位置で初期化）
     if (!m_hasPrevPhys)
@@ -251,10 +268,12 @@ void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics
 
     // --- 2) 入力 → 水平移動ベクトル（XZ、1フレームぶんの変位） ---
     XMVECTOR move = XMVectorZero();
-    if (input.IsKey('W')) move = XMVectorAdd(move, camF);
-    if (input.IsKey('S')) move = XMVectorSubtract(move, camF);
-    if (input.IsKey('D')) move = XMVectorAdd(move, camR);
-    if (input.IsKey('A')) move = XMVectorSubtract(move, camR);
+    if(!m_knockDisableInput) {
+        if (input.IsKey('W')) move = XMVectorAdd(move, camF);
+        if (input.IsKey('S')) move = XMVectorSubtract(move, camF);
+        if (input.IsKey('D')) move = XMVectorAdd(move, camR);
+        if (input.IsKey('A')) move = XMVectorSubtract(move, camR);
+    }
 
     float len = XMVectorGetX(XMVector3Length(move));
     if (len > 1e-6f) move = XMVectorScale(move, 1.0f / len);
@@ -271,10 +290,10 @@ void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics
     }
 
     // --- 4) XZ から先に動かす → 壁で押し出し（スライド） ---
-    p.x += mv.x;
+    p.x += (mv.x + kbx);
     ResolveWall(physics, p);
 
-    p.z += mv.z;
+    p.z += (mv.z + kbz);
     ResolveWall(physics, p);
 
     // --- 5) Y を動かす → 接地で床に固定（埋まらせない） ---

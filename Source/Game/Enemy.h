@@ -63,20 +63,33 @@ public:
             auto* mdl = e.obj->GetModel();
             if (!mdl) continue;
 
-            // ---- 見栄え：回転のみ（Y軸）----
+            // 見栄え
             auto r = mdl->GetRotationDeg();
             r.y += e.spinDegPerSec * dts;
             mdl->SetRotationEuler(r);
 
-            // ---- 当たり判定：Playerカプセル vs 敵AABB（ワールド）----
+            // 当たり判定
             AABB box{};
             mdl->ComputeWorldAABB(box);
+
             if (CapsuleIntersectsAABB(player, box)) {
                 // Player 側が無敵でなければダメージ
                 if (!player.IsInvincible()) {
+                    DirectX::XMFLOAT3 center{
+                           (box.min.x + box.max.x) * 0.5f,
+                           (box.min.y + box.max.y) * 0.5f,
+                           (box.min.z + box.max.z) * 0.5f
+                    };
+
+                    auto pc = player.Position();
+                    float dirX = pc.x - center.x;
+                    float dirZ = pc.z - center.z;
+
                     if (player.TryHit(1)) {
-                        damaged = true;
+                        // ノックバック適用
+                        player.ApplyKnockback(dirX, dirZ, /*power*/4.5f, /*dur*/0.25f);
                     }
+                    damaged = true;
                 }
             }
         }
