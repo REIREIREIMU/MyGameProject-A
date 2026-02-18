@@ -57,6 +57,17 @@ void Direct3D::RenderFrame()
     const GameSceneID cur = m_game.Scene().GetCurrent();
     GameSceneState gst = m_game.Scene().GetState();
 
+    // Playシーンをリセット
+    if (m_prevScene != cur) {
+        // Play から離脱した瞬間（GameOver / Clear など）で Play を再構築
+        if (m_prevScene == GameSceneID::Play &&
+            (cur == GameSceneID::GameOver || cur == GameSceneID::Clear))
+        {
+            RebuildPlayWorld(); // リソース再利用でワールドだけ作り直し
+        }
+        m_prevScene = cur;
+    }
+
     // 4) 背景クリア
     m_context->ClearRenderTargetView(m_rtv, gst.clearColor);
     m_context->ClearDepthStencilView(m_dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
@@ -536,6 +547,89 @@ bool Direct3D::InitEngineObjects()
         // 最終確定（モデル原点は Player 側が自動補正）
         m_player.SetPhysicsPosition(physSpawn);
     }
+
+    return true;
+}
+
+bool Direct3D::RebuildPlayWorld()
+{
+    // 1) まず全ての「ワールド依存」状態を掃除
+    m_objects.clear();               // GameObject（描画単位）
+    m_objAccum.clear();              // 7') の累積テーブル
+    m_physics.Initialize();          // AABB 全消去
+    m_items.Clear();                 // アイテム内部クリア（スポーン済みフラグ等も）
+    m_enemies.Initialize(m_spawner.get()); // 敵は後で再スポーンするため Initialize のみ
+
+    // AssetSpawner の Model プールを作り直してメモリも解放したい場合は reset→new
+    // （テクスチャ/シェーダは再利用）
+    m_spawner.reset();
+    m_spawner = std::make_unique<AssetSpawner>(m_device, &m_shaderBasic, &m_cb, &m_textures, &m_objects);
+
+    // 2) アセット再登録（Playで使うものだけ。既存と同様）
+    m_spawner->Register(L"Player", AssetSpawner::FbxAssetDesc{ L"Assets\\player_model.fbx", /*texIndex*/3 });
+    m_spawner->Register(L"Ground", AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/1 });
+    m_spawner->Register(L"Crate", AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/2 });
+    m_spawner->Register(L"Coin", AssetSpawner::FbxAssetDesc{ L"Assets\\Coin.fbx",         /*texIndex*/4 });
+    m_spawner->Register(L"Enemy", AssetSpawner::FbxAssetDesc{ L"Assets\\Enemy.fbx",        /*texIndex*/2 });
+
+    // 3) CSV 再読み込み → collider==true のみ障害物／アイテム＆敵は各Managerへ
+    std::vector<StageItem> stage;
+    if (StageCSV::Load(L"Assets\\Stage\\stage01.csv", stage)) {
+        for (const auto& it : stage) {
+            if (!it.collider) continue;
+            m_spawner->SpawnObstacleFromModelBounds(it.key, it.pos, &m_physics,
+                it.scale, it.rotDeg, it.layer, it.tag);
+        }
+        // アイテム（一本化）
+        m_items.Initialize(m_spawner.get(), &m_inventory);
+        m_items.SpawnFromCSV(stage);
+
+        // 敵（一本化）
+        m_enemies.Initialize(m_spawner.get());
+        m_enemies.SpawnFromCSV(stage);
+    }
+    else {
+        OutputDebugStringW(L"[Rebuild] CSV load failed.\n");
+        return false;
+    }
+
+    // 4) プレイヤーの再スポーン（HP/無敵/ノックバック状態の初期化）
+    const PlayerSpawnConfig& cfg = m_game.PlayerSpawn();
+
+    DirectX::XMFLOAT3 tempSpawn = cfg.position;
+    tempSpawn.y = cfg.position.y + 5.0f;
+    if (auto* pObj = m_spawner->SpawnFBX(L"Player", tempSpawn, cfg.scale, 0, L"Player")) {
+        if (Model* mdl = pObj->GetModel())
+            mdl->SetRotationEuler({ 0.0f, cfg.yawDeg, 0.0f });
+
+        m_player.Attach(pObj);
+        m_player.FitCapsuleToModel(0.06f, 0.35f);
+
+        // HP と無敵・ノックバック を初期化
+        m_player.SetMaxHP(3);
+        m_player.SetInvulnDuration(1.5f);
+        m_player.Reset();                         // 速度・接地判定などの内部状態を初期化
+        // ノックバックは Reset() 内にまとめたいなら Player::Reset() でゼロ化しておく
+
+        // 床上へ配置
+        const float r = m_player.Radius();
+        const float hh = m_player.HalfHeight();
+        DirectX::XMFLOAT3 physSpawn = cfg.position;
+        float bestTopY = -FLT_MAX;
+        for (const auto& box : m_physics.StaticAABBs()) {
+            if (physSpawn.x + r < box.min.x) continue;
+            if (physSpawn.x - r > box.max.x) continue;
+            if (physSpawn.z + r < box.min.z) continue;
+            if (physSpawn.z - r > box.max.z) continue;
+            bestTopY = std::max(bestTopY, box.max.y);
+        }
+        physSpawn.y = (bestTopY > -FLT_MAX / 2.0f) ? (bestTopY + (hh + r) + 0.05f) : (cfg.position.y + 5.0f);
+        m_player.SetPhysicsPosition(physSpawn);
+    }
+
+    // 5) カメラも初期位置に寄せる（任意）
+    m_camera.SetPosition({ 0.0f, 1.0f, -4.0f });
+    m_camera.SetYawPitch(0.0f, DirectX::XMConvertToRadians(15.0f));
 
     return true;
 }

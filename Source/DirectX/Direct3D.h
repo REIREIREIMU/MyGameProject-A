@@ -99,13 +99,14 @@ private:
     // シーン
     int     Image = 0;
     GameApp m_game;
+    GameSceneID m_prevScene{ GameSceneID::Title };
 
     int m_texSelectBG = -1;
 
     // 資産登録・生成（集約）
     std::unique_ptr<AssetSpawner> m_spawner;
     Player                        m_player;
-    Enemy m_enemies;            // 敵管理
+    Enemy m_enemies;                   // 敵管理
     double m_damageToastTimer = 0.0;   // ダメージトースト
     std::wstring m_damageToastText;    // "HIT!" など
 
@@ -130,4 +131,6 @@ private:
     std::unordered_map<GameObject*, TransformAccum> m_objAccum;
     static constexpr float kMinScale = 0.001f; // 縮退防止
 
+    // Play のワールドを作り直す
+    bool RebuildPlayWorld();
 };
