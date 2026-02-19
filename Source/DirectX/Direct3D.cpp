@@ -145,7 +145,16 @@ void Direct3D::RenderFrame()
         return;
     }
 
-    // ここからPlayのみ
+    // ここから下プレイシーンのみ
+
+    DrawPlayBackground(
+        m_context,          // ctx
+        m_shaderFSQ,        // Fullscreen シェーダ
+        m_cb,               // b0
+        m_textures,         // テクスチャ管理
+        m_texPlayBG,        // Play 背景の index
+        m_dssNoDepth        // 深度無効ステート
+    );
 
     // プレイヤー更新（移動・ジャンプ・接地）
     m_player.Update(m_input, m_camera, m_physics, dt);
@@ -314,12 +323,13 @@ void Direct3D::Clear()
     m_states.Release();
 
     // D3D11 後始末
-    if (m_rtv)      { m_rtv->Release(); m_rtv             = nullptr; }
-    if (m_swapChain){ m_swapChain->Release(); m_swapChain = nullptr; }
-    if (m_context)  { m_context->Release(); m_context     = nullptr; }
-    if (m_device)   { m_device->Release(); m_device       = nullptr; }
-    if (m_dsv)      { m_dsv->Release(); m_dsv             = nullptr; }
-    if (m_depthTex) { m_depthTex->Release(); m_depthTex   = nullptr; }
+    if (m_rtv)        { m_rtv->Release(); m_rtv               = nullptr; }
+    if (m_swapChain)  { m_swapChain->Release(); m_swapChain   = nullptr; }
+    if (m_context)    { m_context->Release(); m_context       = nullptr; }
+    if (m_device)     { m_device->Release(); m_device         = nullptr; }
+    if (m_dsv)        { m_dsv->Release(); m_dsv               = nullptr; }
+    if (m_depthTex)   { m_depthTex->Release(); m_depthTex     = nullptr; }
+    if (m_dssNoDepth) { m_dssNoDepth->Release(); m_dssNoDepth = nullptr; }
 
     m_spawner.reset();
 
@@ -436,6 +446,13 @@ bool Direct3D::InitEngineObjects()
         if (!m_textures.AddFromFile(m_device, L"Assets\\Default_b.png")) return false;
         m_texSelectBG = m_textures.Count() - 1;
 
+        // プレイシーン専用背景
+        if (m_textures.AddFromFile(m_device, L"Assets\\Default_a.png")) {
+            m_texPlayBG = m_textures.Count() - 1;
+        }
+        else {
+            m_texPlayBG = -1; // 無ければ -1 のまま（無背景で動作）
+        }
     }
 
     // カメラ
@@ -451,6 +468,18 @@ bool Direct3D::InitEngineObjects()
     m_spawner->Register(L"Crate" , AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/2 });
     m_spawner->Register(L"Coin"  , AssetSpawner::FbxAssetDesc{ L"Assets\\10Yen.fbx",        /*texIndex*/5 });
     m_spawner->Register(L"Enemy" , AssetSpawner::FbxAssetDesc{ L"Assets\\Enemy.fbx",        /*texIndex*/2 });
+    
+    // 深度無効ステート
+    {
+        D3D11_DEPTH_STENCIL_DESC dsd{};
+        dsd.DepthEnable = FALSE;
+        dsd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+        dsd.DepthFunc = D3D11_COMPARISON_ALWAYS;
+        dsd.StencilEnable = FALSE;
+
+        HRESULT hr = m_device->CreateDepthStencilState(&dsd, &m_dssNoDepth);
+        if (FAILED(hr) || !m_dssNoDepth) return false;
+    }
 
     // CSVをキャッシュ
     m_stageRows.clear();
@@ -626,4 +655,36 @@ bool Direct3D::RespawnPlayActors()
     m_camera.SetYawPitch(0.0f, DirectX::XMConvertToRadians(15.0f));
 
     return true;
+}
+
+void Direct3D::DrawPlayBackground(ID3D11DeviceContext* ctx, ShaderProgram& fsqShader,
+    TransformCB& cb, Texture& textures, int texIndex, ID3D11DepthStencilState* dssNoDepth)
+{
+    if (texIndex < 0 || !ctx) return;
+    ID3D11DepthStencilState* prevDSS = nullptr;
+    UINT prevRef = 0;
+    ctx->OMGetDepthStencilState(&prevDSS, &prevRef);
+
+    // 背景シェーダ
+    fsqShader.Set(ctx);
+
+    DirectX::XMMATRIX I = DirectX::XMMatrixIdentity();
+    cb.Update(ctx, I, I);
+    cb.BindVS(ctx);
+
+    // 背景テクスチャ
+    textures.SetActive(texIndex);
+    textures.BindPS(ctx, 0);
+
+    // 書き込みを一時的に無効化
+    ctx->OMSetDepthStencilState(dssNoDepth, 0);
+
+    // IAは頂点レイアウト不要
+    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+    // 描画
+    ctx->Draw(3, 0);
+
+    ctx->OMSetDepthStencilState(prevDSS, prevRef);
+    if (prevDSS) prevDSS->Release();
 }

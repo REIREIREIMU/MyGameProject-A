@@ -231,7 +231,7 @@ void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics
     float kbx = 0.0f, kbz = 0.0f;
     if (m_knockT > 0.0f) {
         const float t = m_knockT / m_knockDur;      // 1→0
-        const float damp = 0.85f;                   // 毎フレ減速（調整可）
+        const float damp = 0.95f;                   // 毎フレ減速（調整可）
         kbx = m_knockVX * dts;
         kbz = m_knockVZ * dts;
         m_knockVX *= damp;

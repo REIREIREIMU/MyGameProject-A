@@ -73,6 +73,7 @@ private:
     // 深度ステンシル
     ID3D11Texture2D* m_depthTex = nullptr;
     ID3D11DepthStencilView* m_dsv = nullptr;
+    ID3D11DepthStencilState* m_dssNoDepth = nullptr; // 深度無効
 
     // エンジン要素
     Texture       m_textures;
@@ -92,6 +93,7 @@ private:
     // Scene
     GameApp m_game;
     int     m_texSelectBG = -1;      // Select 背景テクスチャ index
+    int     m_texPlayBG   = -1;      // Play   背景テクスチャ index
 
     // 資産生成
     std::unique_ptr<AssetSpawner> m_spawner;
@@ -134,5 +136,7 @@ private:
 
     void BeginPlayResetLight();          // Play 離脱時：ランタイム掃除のみ（再スポーンはしない）
     bool RespawnPlayActors();            // Play 入場時：キャッシュから再スポーン
-
+    void DrawPlayBackground(ID3D11DeviceContext* ctx, ShaderProgram& fsqShader, 
+                            TransformCB& cb, Texture& textures, int texIndex, 
+                            ID3D11DepthStencilState* dssNoDepth);
 };
