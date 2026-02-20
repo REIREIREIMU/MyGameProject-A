@@ -2,7 +2,7 @@
 #include <d3d11.h>
 #include <DirectXMath.h>
 #include <wrl/client.h>
-#include <deque>
+#include <list>
 #include <vector>
 #include <string>
 #include <unordered_map>
@@ -31,6 +31,7 @@
 #include "Source/Game/StageCSV.h"
 #include "Source/Game/ItemManager.h"
 #include "Source/Game/Enemy.h"
+#include "Source/Game/Goal.h"
 
 //==================================================
 // Direct3D
@@ -88,7 +89,7 @@ private:
     ShaderProgram m_shaderFSQ;    // 背景用
 
     // GameObject 群
-    std::vector<GameObject> m_objects;
+    std::list<GameObject> m_objects;
 
     // Scene
     GameApp m_game;
@@ -103,12 +104,18 @@ private:
     Player       m_player;           // プレイヤー
     ItemManager  m_items;            // アイテム
     Enemy        m_enemies;          // 敵
+    Goal         m_goals;            // ゴール
+
+    // クリア条件（CSVになんも指定がなかった時用）
+    int m_goalRequiredCoinsDefault = 3;
 
     // HUD管理
     double       m_pickupToastTimer = 0.0;
     std::wstring m_pickupToastText;
     double       m_damageToastTimer = 0.0;
     std::wstring m_damageToastText;
+    double       m_goalToastTimer = 0.0;
+    std::wstring m_goalToastText;
 
     // 軽量リセット用
     std::vector<StageItem> m_stageRows;         // CSV キャッシュ

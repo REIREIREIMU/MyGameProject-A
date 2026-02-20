@@ -144,6 +144,9 @@
     <ClInclude Include="Source\Game\Enemy.h">
       <Filter>Source\Game\Scenes%28H%29</Filter>
     </ClInclude>
+    <ClInclude Include="Source\Game\Goal.h">
+      <Filter>Source\Game\Scenes%28H%29</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Source\DirectX\Texture.cpp">

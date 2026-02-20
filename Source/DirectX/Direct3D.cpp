@@ -174,6 +174,28 @@ void Direct3D::RenderFrame()
         m_damageToastText = L"HIT!";
     }
 
+    // ゴール更新
+    m_goals.Tick(dt);
+
+    // ゴール接触判定
+    if (Goal::Goal_State* g = m_goals.HitTest(m_player)) {
+        // 必要コイン数（個別指定があれば優先、無ければ既定）
+        const int need = (g->requiredCoins >= 0) ? g->requiredCoins : m_goalRequiredCoinsDefault;
+        const int have = m_inventory.Count(ItemType::Coin);
+
+        if (have >= need) {
+            // 条件達成したらクリアへ
+            m_game.Scene().SwitchTo(GameSceneID::Clear);
+        }
+        else {
+            // 未達なら通知表示
+            wchar_t buf[128];
+            swprintf_s(buf, L"Need %d Coin(s)! (%d/%d)", need, have, need);
+            m_goalToastText = buf;
+            m_goalToastTimer = 1.0;
+        }
+    }
+
     // シーン演出（回転/拡大/移動）を全オブジェクトに適用
     for (auto& obj : m_objects)
     {
@@ -181,9 +203,12 @@ void Direct3D::RenderFrame()
         if (!mdl) continue;
 
         const std::wstring& tag = obj.GetTag();
-        const bool isItem = !tag.empty() && tag.rfind(L"Item", 0) == 0;
-        const bool isEnemy = !tag.empty() && tag.rfind(L"Enemy", 0) == 0;
-        if (isItem || isEnemy) {
+        const bool isItem   = !tag.empty() && tag.rfind(L"Item",  0) == 0;
+        const bool isEnemy  = !tag.empty() && tag.rfind(L"Enemy", 0) == 0;
+        const bool isGoal   = !tag.empty() && tag.rfind(L"Goal",  0) == 0;
+        const bool isPlayer = !tag.empty() && tag == L"Player";
+
+        if (isItem || isEnemy || isGoal || isPlayer) {
             // 各 Manager が回転・位置を決めるので上書きしない
             continue;
         }
@@ -281,6 +306,10 @@ void Direct3D::RenderFrame()
     if (m_damageToastTimer > 0.0) {
         m_hud.RenderCentered(m_damageToastText, 0.10f, true);
         m_damageToastTimer -= dt;
+    }
+    if (m_goalToastTimer > 0.0) {
+        m_hud.RenderCentered(m_goalToastText, 0.08f, true);
+        m_goalToastTimer -= dt;
     }
 
     // HPが0になったら「GameOver」へ
@@ -468,7 +497,8 @@ bool Direct3D::InitEngineObjects()
     m_spawner->Register(L"Crate" , AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/2 });
     m_spawner->Register(L"Coin"  , AssetSpawner::FbxAssetDesc{ L"Assets\\10Yen.fbx",        /*texIndex*/5 });
     m_spawner->Register(L"Enemy" , AssetSpawner::FbxAssetDesc{ L"Assets\\Enemy.fbx",        /*texIndex*/2 });
-    
+    m_spawner->Register(L"Rocket", AssetSpawner::FbxAssetDesc{ L"Assets\\Rocket.fbx",       /*texIndex*/4 });
+
     // 深度無効ステート
     {
         D3D11_DEPTH_STENCIL_DESC dsd{};
@@ -584,9 +614,10 @@ void Direct3D::BeginPlayResetLight()
     for (auto it = m_objects.begin(); it != m_objects.end(); )
     {
         const std::wstring& tag = it->GetTag();
-        const bool isItem = (!tag.empty() && tag.rfind(L"Item", 0) == 0);
+        const bool isItem  = (!tag.empty() && tag.rfind(L"Item" , 0) == 0);
         const bool isEnemy = (!tag.empty() && tag.rfind(L"Enemy", 0) == 0);
-        if (isItem || isEnemy) {
+        const bool isGoal  = (!tag.empty() && tag.rfind(L"Goal" , 0) == 0);
+        if (isItem || isEnemy || isGoal) {
             m_objAccum.erase(&(*it));
             it = m_objects.erase(it);
         }
@@ -598,13 +629,27 @@ void Direct3D::BeginPlayResetLight()
     // オブジェクトの掃除
     m_items.Clear();
     m_enemies.Clear();
+    m_goals.Clear();
 
     // インベントリを掃除
     m_inventory.Clear();
     m_pickupToastTimer = 0.0;
     m_damageToastTimer = 0.0;
+    m_goalToastTimer   = 0.0;
     m_pickupToastText.clear();
     m_damageToastText.clear();
+    m_goalToastText.clear();
+
+    // 「プレイヤー」を削除
+    for (auto& obj : m_objects)
+    {
+        const std::wstring& tag = obj.GetTag();
+        if (!tag.empty() && tag == L"Player")
+        {
+            m_objAccum[&obj] = TransformAccum{}; // プレイヤー情報累積を完全削除
+            break;
+        }
+    }
 
     // プレイヤーの状態を完全クリア
     m_player.RestoreFullHP();
@@ -616,11 +661,13 @@ bool Direct3D::RespawnPlayActors()
     // 念のため初期化
     m_items.Initialize(m_spawner.get(), &m_inventory);
     m_enemies.Initialize(m_spawner.get());
+    m_goals.Initialize(m_spawner.get());
 
     // 「アイテム」/「敵」をキャッシュから再スポーン
     if (!m_stageRows.empty()) {
         m_items.SpawnFromCSV(m_stageRows);
         m_enemies.SpawnFromCSV(m_stageRows);
+        m_goals.SpawnFromCSV(m_stageRows);
     }
 
     // プレイヤー再配置（状態リセット済み）

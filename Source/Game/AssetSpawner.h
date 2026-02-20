@@ -3,6 +3,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <list>
 #include <DirectXMath.h>
 #include "Source/DirectX/Model.h"
 #include "Source/DirectX/PhysicsWorld.h"
@@ -22,11 +23,11 @@ public:
     };
 
     AssetSpawner(ID3D11Device* dev,
-        ShaderProgram* shader,
-        TransformCB* tcb,
-        Texture* texMgr,
-        std::vector<GameObject>* objects)
-        : m_dev(dev), m_shader(shader), m_tcb(tcb), m_texMgr(texMgr), m_objects(objects)
+       ShaderProgram* shader,
+       TransformCB* tcb,
+       Texture* texMgr,
+       std::list<GameObject>* objects)
+       : m_dev(dev), m_shader(shader), m_tcb(tcb), m_texMgr(texMgr), m_objects(objects)
     {
     }
 
@@ -55,7 +56,7 @@ public:
         int layer = 0,
         const std::wstring& tag = L"Obstacle");
 
-    // ★ 新規：メッシュのワールド AABB をそのまま物理登録（見た目と完全一致）
+    // メッシュのワールド AABB をそのまま物理登録（見た目と完全一致）
     GameObject* SpawnObstacleFromModelBounds(const std::wstring& key,
         const DirectX::XMFLOAT3& pos,
         PhysicsWorld* physics,
@@ -69,7 +70,7 @@ private:
     ShaderProgram* m_shader = nullptr;
     TransformCB* m_tcb = nullptr;
     Texture* m_texMgr = nullptr;
-    std::vector<GameObject>* m_objects = nullptr;
+    std::list<GameObject>* m_objects = nullptr;
 
     std::unordered_map<std::wstring, FbxAssetDesc> m_assets;
     std::vector<std::wstring> m_order;
