@@ -494,7 +494,7 @@ bool Direct3D::InitEngineObjects()
     m_spawner = std::make_unique<AssetSpawner>(m_device, &m_shaderBasic, &m_cb, &m_textures, &m_objects);
     m_spawner->Register(L"Player" , AssetSpawner::FbxAssetDesc{ L"Assets\\player_model.fbx", /*texIndex*/3 });
     m_spawner->Register(L"Ground" , AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/1 });
-    m_spawner->Register(L"Ground2", AssetSpawner::FbxAssetDesc{ L"Assets\\Ground.fbx",        /*texIndex*/0 });
+    m_spawner->Register(L"Ground2", AssetSpawner::FbxAssetDesc{ L"Assets\\Ground_2.fbx",        /*texIndex*/0 });
     m_spawner->Register(L"Crate"  , AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/2 });
     m_spawner->Register(L"Coin"   , AssetSpawner::FbxAssetDesc{ L"Assets\\10Yen.fbx",        /*texIndex*/5 });
     m_spawner->Register(L"Enemy"  , AssetSpawner::FbxAssetDesc{ L"Assets\\Enemy.fbx",        /*texIndex*/2 });
@@ -521,9 +521,31 @@ bool Direct3D::InitEngineObjects()
         // 当たり判定が有効な物だけは最初にAABB登録
         for (const auto& it : m_stageRows)
         {
-            if (!it.collider) continue;
-            m_spawner->SpawnObstacleFromModelBounds(
-                it.key, it.pos, &m_physics, it.scale, it.rotDeg, it.layer, it.tag);
+            const bool isTerrain = (!it.tag.empty() && it.tag == L"Terrain");
+
+            // 1) まず見た目（Model+GameObject）を作る
+            GameObject* go = nullptr;
+            if (m_spawner->Has(it.key)) {
+                go = m_spawner->SpawnFBX(it.key, it.pos, it.scale, it.layer, it.tag);
+                if (go && go->GetModel()) {
+                    // 回転がCSVで必要なら反映（SpawnFBXに rot を足す設計でもOK）
+                    go->GetModel()->SetRotationEuler(it.rotDeg);
+                }
+            }
+            if (!go) continue;
+
+            // 2) 物理登録
+            if (isTerrain) {
+                // Terrain: 三角形をワールド座標で抽出して登録
+                std::vector<WorldTriangle> tris;
+                go->GetModel()->ExtractWorldTriangles(tris);
+                m_physics.AddTerrainTriangles(tris);
+            }
+            else if (it.collider) {
+                // それ以外のコライダは従来通り AABB ボックスでOK
+                m_spawner->SpawnObstacleFromModelBounds(it.key, it.pos, &m_physics,
+                    it.scale, it.rotDeg, it.layer, it.tag);
+            }
         }
     }
     else

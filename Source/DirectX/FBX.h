@@ -3,6 +3,7 @@
 #include <DirectXMath.h>
 #include <string>
 #include <fbxsdk.h>
+#include <vector>
 
 //==================================================
 // FBX
@@ -10,6 +11,10 @@
 // 変更点：読み込み時に「ローカル座標系のバウンディングボックス（min/max）」を記録し、
 //         GetLocalBounds で取得できるようにした。
 //==================================================
+struct FBXTriangle {
+    DirectX::XMFLOAT3 v0, v1, v2; // ローカル座標（三角形の3頂点）
+};
+
 class FBX
 {
 public:
@@ -25,10 +30,14 @@ public:
     std::wstring GetFirstDiffuseTexturePath() const { return m_firstTexturePath; }
     UINT GetIndexCount() const { return m_indexCount; }
 
-    // ★ 追加：ローカル AABB（メッシュ座標系）の取得
+    // ローカル AABB（メッシュ座標系）の取得
     void GetLocalBounds(DirectX::XMFLOAT3& outMin, DirectX::XMFLOAT3& outMax) const
     {
         outMin = m_localMin; outMax = m_localMax;
+    }
+
+    void GetLocalTriangles(std::vector<FBXTriangle>& out) const {
+        out = m_triangles; // コピーでOK（必要なら参照返しに変更）
     }
 
 private:
@@ -47,7 +56,10 @@ private:
     // 最初の Diffuse テクスチャパス
     std::wstring m_firstTexturePath;
 
-    // ★ 追加：ローカル AABB（LoadMesh 時に頂点を走査して更新）
+    // ローカル AABB（LoadMesh 時に頂点を走査して更新）
     DirectX::XMFLOAT3 m_localMin{ 0,0,0 };
     DirectX::XMFLOAT3 m_localMax{ 0,0,0 };
+
+    // ローカル三角形
+    std::vector<FBXTriangle> m_triangles; 
 };

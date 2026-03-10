@@ -53,6 +53,8 @@ public:
         outMax = m_localMax;
     }
 
+    void ExtractWorldTriangles(std::vector<WorldTriangle>& out) const;
+
     // ワールド AABB（回転込みで正確）
     void ComputeWorldAABB(AABB& out) const;
 

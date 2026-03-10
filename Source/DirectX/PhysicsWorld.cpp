@@ -141,3 +141,83 @@ float PhysicsWorld::ResolveCapsuleCeiling(const DirectX::XMFLOAT3& pos, float ra
     }
     return pushDown;
 }
+
+// 地形登録
+void PhysicsWorld::AddTerrainTriangles(const std::vector<WorldTriangle>& tris)
+{
+    // 連続地形なら1回の大量追加でOK。必要に応じて reserve やBVH構築に差し替え可
+    m_terrain.insert(m_terrain.end(), tris.begin(), tris.end());
+}
+
+// バリセントリックで三角形内判定
+static inline bool PointInTriangleBarycentric(
+    const DirectX::XMFLOAT3& p,
+    const DirectX::XMFLOAT3& a,
+    const DirectX::XMFLOAT3& b,
+    const DirectX::XMFLOAT3& c,
+    float eps = 1e-5f)
+{
+    using namespace DirectX;
+    XMVECTOR P = XMLoadFloat3(&p);
+    XMVECTOR A = XMLoadFloat3(&a);
+    XMVECTOR B = XMLoadFloat3(&b);
+    XMVECTOR C = XMLoadFloat3(&c);
+
+    XMVECTOR v0 = XMVectorSubtract(B, A);
+    XMVECTOR v1 = XMVectorSubtract(C, A);
+    XMVECTOR v2 = XMVectorSubtract(P, A);
+
+    float d00 = XMVectorGetX(XMVector3Dot(v0, v0));
+    float d01 = XMVectorGetX(XMVector3Dot(v0, v1));
+    float d11 = XMVectorGetX(XMVector3Dot(v1, v1));
+    float d20 = XMVectorGetX(XMVector3Dot(v2, v0));
+    float d21 = XMVectorGetX(XMVector3Dot(v2, v1));
+
+    float denom = d00 * d11 - d01 * d01;
+    if (fabsf(denom) < eps) return false; // 面がほぼ退化
+
+    float v = (d11 * d20 - d01 * d21) / denom;
+    float w = (d00 * d21 - d01 * d20) / denom;
+    float u = 1.0f - v - w;
+
+    return (u >= -eps && v >= -eps && w >= -eps);
+}
+
+// (x,z) 真上or真下の三角形平面と交点を求め、最も高いYを返す
+float PhysicsWorld::SampleGroundHeight(float x, float z) const
+{
+    using namespace DirectX;
+    const float NEG_INF = -1e9f;
+
+    float bestY = NEG_INF;
+
+    for (const auto& t : m_terrain)
+    {
+        // 三角形の法線
+        XMVECTOR A = XMLoadFloat3(&t.v0);
+        XMVECTOR B = XMLoadFloat3(&t.v1);
+        XMVECTOR C = XMLoadFloat3(&t.v2);
+        XMVECTOR N = XMVector3Normalize(XMVector3Cross(XMVectorSubtract(B, A), XMVectorSubtract(C, A)));
+        float Ny = XMVectorGetY(N);
+
+        // 垂直射影でYを解く： (x,z) を固定、平面方程式 N.(P - A) = 0 より
+        // Y = Ay - (Nx*(x - Ax) + Nz*(z - Az)) / Ny
+        if (fabsf(Ny) < 1e-5f) continue;
+
+        XMFLOAT3 a; XMStoreFloat3(&a, A);
+        XMFLOAT3 n; XMStoreFloat3(&n, N);
+
+        float y = a.y - (n.x * (x - a.x) + n.z * (z - a.z)) / n.y;
+
+        // 得られたP(x,y,z)が三角形内部かチェック（3Dバリセントリック）
+        XMFLOAT3 P{ x, y, z };
+        if (!PointInTriangleBarycentric(P, t.v0, t.v1, t.v2)) continue;
+
+        // 上向き面だけ採用すると安定（必要に応じてNy>0のみ許可）
+        if (Ny <= 0.0f) continue;
+
+        if (y > bestY) bestY = y;
+    }
+
+    return bestY;
+}

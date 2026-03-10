@@ -19,9 +19,13 @@ struct RayHit {
     float fraction = 1.0f; // 0=始点、1=終点
 };
 
+struct WorldTriangle { 
+    DirectX::XMFLOAT3 v0, v1, v2; 
+};
+
 class PhysicsWorld {
 public:
-    void Initialize() { m_staticAABBs.clear(); }
+    void Initialize() { m_staticAABBs.clear(); m_terrain.clear(); }
     void AddStaticAABB(const DirectX::XMFLOAT3& min, const DirectX::XMFLOAT3& max);
 
     // 線分 Raycast（最短 t を返す）
@@ -39,6 +43,10 @@ public:
     // AABB 配列の const 参照（円 vs AABB の押し出しに使用）
     const std::vector<AABB>& StaticAABBs() const { return m_staticAABBs; }
 
+    void AddTerrainTriangles(const std::vector<WorldTriangle>& tris);
+    float SampleGroundHeight(float x, float z) const; // 垂直線と三角形の交点Yを返す（見つからなければ -INF を推奨）
+
 private:
     std::vector<AABB> m_staticAABBs;
+    std::vector<WorldTriangle> m_terrain; // ワールド三角形集合
 };

@@ -139,7 +139,7 @@ bool FBX::LoadMesh(ID3D11Device* device, const wchar_t* fbxPath)
     FbxLayerElement::EMappingMode nrmMap = normals ? normals->GetMappingMode() : FbxLayerElement::eByPolygonVertex;
     FbxLayerElement::EReferenceMode nrmRef = normals ? normals->GetReferenceMode() : FbxLayerElement::eDirect;
 
-    // ★ ローカル AABB 初期化
+    // ローカル AABB 初期化
     XMFLOAT3 bmin{ +FLT_MAX, +FLT_MAX, +FLT_MAX };
     XMFLOAT3 bmax{ -FLT_MAX, -FLT_MAX, -FLT_MAX };
 
@@ -173,7 +173,7 @@ bool FBX::LoadMesh(ID3D11Device* device, const wchar_t* fbxPath)
             vx.nrm = XMFLOAT3((float)n[0], (float)n[1], (float)n[2]);
             vx.tan = XMFLOAT4(0, 0, 0, 1);
 
-            // ★ AABB 更新
+            // AABB 更新
             bmin.x = std::min(bmin.x, vx.pos.x);
             bmin.y = std::min(bmin.y, vx.pos.y);
             bmin.z = std::min(bmin.z, vx.pos.z);
@@ -186,10 +186,8 @@ bool FBX::LoadMesh(ID3D11Device* device, const wchar_t* fbxPath)
         }
     }
 
-    // ★ ローカル AABB を保存
+    // ローカル AABB を保存
     m_localMin = bmin; m_localMax = bmax;
-
-    // 簡易タンジェント（省略：既存実装があれば流用）
 
     // D3D VB/IB
     {
@@ -211,6 +209,19 @@ bool FBX::LoadMesh(ID3D11Device* device, const wchar_t* fbxPath)
         if (m_ib) { m_ib->Release(); m_ib = nullptr; }
         HRESULT hr = device->CreateBuffer(&bd, &init, &m_ib);
         if (FAILED(hr) || !m_ib) { DBG(L"[FBX] CreateBuffer(IB) failed.\n"); return false; }
+    }
+
+    m_triangles.clear();
+    m_triangles.reserve(indices.size() / 3);
+    for (size_t i = 0; i + 2 < indices.size(); i += 3) {
+        const auto i0 = indices[i + 0];
+        const auto i1 = indices[i + 1];
+        const auto i2 = indices[i + 2];
+        FBXTriangle tri;
+        tri.v0 = vertices[i0].pos;
+        tri.v1 = vertices[i1].pos;
+        tri.v2 = vertices[i2].pos;
+        m_triangles.push_back(tri);
     }
 
     m_indexCount = (UINT)indices.size();

@@ -142,6 +142,29 @@ void Player::ResolveWall(const PhysicsWorld& physics, XMFLOAT3& pos)
 //--------------------------------------------------
 void Player::ResolveGround(const PhysicsWorld& physics, DirectX::XMFLOAT3& pos, const DirectX::XMFLOAT3& prevPos)
 {
+    using namespace DirectX;
+
+    // 先に三角形地形をサンプル
+    const float offset = (m_halfHeight + m_radius);
+    const float groundY = physics.SampleGroundHeight(pos.x, pos.z);
+
+    if (groundY > -1e8f) // 見つかった
+    {
+        const float foot = pos.y - offset;
+        const float eps = 1e-4f;
+
+        // 上昇中のときは地面に吸着しない（段差の手前で貼り付くのを防ぐ）
+        if (m_velY <= 0.0f) {
+            if (foot <= groundY + eps) {
+                pos.y = groundY + offset;
+                m_velY = 0.0f;
+                m_onGround = true;
+                return; // 地形で確定
+            }
+        }
+        // 上昇中は地形での着地判定をスキップ（通過のみ）
+    }
+
    // 上昇中に床へ吸われるのを防ぐ（必要なら残す）
    if (m_velY > 0.0f)
    {
@@ -149,7 +172,6 @@ void Player::ResolveGround(const PhysicsWorld& physics, DirectX::XMFLOAT3& pos, 
        return;
    }
 
-   const float offset = (m_halfHeight + m_radius);
    const float prevFootY = prevPos.y - offset;
    const float currFootY = pos.y - offset;
 

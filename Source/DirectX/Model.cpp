@@ -85,7 +85,32 @@ void Model::Render(ID3D11DeviceContext* ctx, const Camera& cam)
     if (m_fbxLoaded) m_fbx.Draw(ctx);
 }
 
-// ★ 追加：ワールド AABB（回転込み）
+void Model::ExtractWorldTriangles(std::vector<WorldTriangle>& out) const
+{
+    out.clear();
+    if (!m_fbxLoaded) return;
+
+    // FBXからローカル三角形を取得
+    std::vector<FBXTriangle> locals;
+    m_fbx.GetLocalTriangles(locals);
+
+    using namespace DirectX;
+    const XMMATRIX W = BuildWorld();
+
+    out.reserve(locals.size());
+    for (const auto& t : locals) {
+        WorldTriangle wt;
+        XMVECTOR p0 = XMVector3TransformCoord(XMLoadFloat3(&t.v0), W);
+        XMVECTOR p1 = XMVector3TransformCoord(XMLoadFloat3(&t.v1), W);
+        XMVECTOR p2 = XMVector3TransformCoord(XMLoadFloat3(&t.v2), W);
+        XMStoreFloat3(&wt.v0, p0);
+        XMStoreFloat3(&wt.v1, p1);
+        XMStoreFloat3(&wt.v2, p2);
+        out.push_back(wt);
+    }
+}
+
+// ワールド AABB（回転込み）
 void Model::ComputeWorldAABB(AABB& out) const
 {
     // ローカル AABB の 8 コーナーを列挙
