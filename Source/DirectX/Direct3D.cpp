@@ -492,12 +492,13 @@ bool Direct3D::InitEngineObjects()
 
     // オブジェクトのスポーン登録
     m_spawner = std::make_unique<AssetSpawner>(m_device, &m_shaderBasic, &m_cb, &m_textures, &m_objects);
-    m_spawner->Register(L"Player", AssetSpawner::FbxAssetDesc{ L"Assets\\player_model.fbx", /*texIndex*/3 });
-    m_spawner->Register(L"Ground", AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/1 });
-    m_spawner->Register(L"Crate" , AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/2 });
-    m_spawner->Register(L"Coin"  , AssetSpawner::FbxAssetDesc{ L"Assets\\10Yen.fbx",        /*texIndex*/5 });
-    m_spawner->Register(L"Enemy" , AssetSpawner::FbxAssetDesc{ L"Assets\\Enemy.fbx",        /*texIndex*/2 });
-    m_spawner->Register(L"Rocket", AssetSpawner::FbxAssetDesc{ L"Assets\\Rocket.fbx",       /*texIndex*/4 });
+    m_spawner->Register(L"Player" , AssetSpawner::FbxAssetDesc{ L"Assets\\player_model.fbx", /*texIndex*/3 });
+    m_spawner->Register(L"Ground" , AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/1 });
+    m_spawner->Register(L"Ground2", AssetSpawner::FbxAssetDesc{ L"Assets\\Ground.fbx",        /*texIndex*/0 });
+    m_spawner->Register(L"Crate"  , AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/2 });
+    m_spawner->Register(L"Coin"   , AssetSpawner::FbxAssetDesc{ L"Assets\\10Yen.fbx",        /*texIndex*/5 });
+    m_spawner->Register(L"Enemy"  , AssetSpawner::FbxAssetDesc{ L"Assets\\Enemy.fbx",        /*texIndex*/2 });
+    m_spawner->Register(L"Rocket" , AssetSpawner::FbxAssetDesc{ L"Assets\\Rocket.fbx",       /*texIndex*/4 });
 
     // 深度無効ステート
     {

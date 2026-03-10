@@ -104,12 +104,14 @@ GameObject* AssetSpawner::SpawnObstacleFromModelBounds(const std::wstring& key,
 
 
 
+
 //Source/Game/AssetSpawner.h
 #pragma once
 #include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <list>
 #include <DirectXMath.h>
 #include "Source/DirectX/Model.h"
 #include "Source/DirectX/PhysicsWorld.h"
@@ -129,11 +131,11 @@ public:
     };
 
     AssetSpawner(ID3D11Device* dev,
-        ShaderProgram* shader,
-        TransformCB* tcb,
-        Texture* texMgr,
-        std::vector<GameObject>* objects)
-        : m_dev(dev), m_shader(shader), m_tcb(tcb), m_texMgr(texMgr), m_objects(objects)
+       ShaderProgram* shader,
+       TransformCB* tcb,
+       Texture* texMgr,
+       std::list<GameObject>* objects)
+       : m_dev(dev), m_shader(shader), m_tcb(tcb), m_texMgr(texMgr), m_objects(objects)
     {
     }
 
@@ -162,7 +164,7 @@ public:
         int layer = 0,
         const std::wstring& tag = L"Obstacle");
 
-    // ★ 新規：メッシュのワールド AABB をそのまま物理登録（見た目と完全一致）
+    // メッシュのワールド AABB をそのまま物理登録（見た目と完全一致）
     GameObject* SpawnObstacleFromModelBounds(const std::wstring& key,
         const DirectX::XMFLOAT3& pos,
         PhysicsWorld* physics,
@@ -176,7 +178,7 @@ private:
     ShaderProgram* m_shader = nullptr;
     TransformCB* m_tcb = nullptr;
     Texture* m_texMgr = nullptr;
-    std::vector<GameObject>* m_objects = nullptr;
+    std::list<GameObject>* m_objects = nullptr;
 
     std::unordered_map<std::wstring, FbxAssetDesc> m_assets;
     std::vector<std::wstring> m_order;
@@ -257,6 +259,144 @@ public:
 
 
 
+//Source/Game/Enemy.h
+#pragma once
+#include <vector>
+#include <string>
+#include <DirectXMath.h>
+#include "Source/DirectX/GameObject.h"
+#include "Source/DirectX/PhysicsWorld.h"
+#include "Source/Game/StageCSV.h"
+#include "Source/Game/AssetSpawner.h"
+#include "Source/Game/Player.h"
+
+//==================================================
+// Enemy
+// 役割：敵のスポーン、簡単な見栄え（回転）、プレイヤーとの当たり判定（ダメージ）
+//==================================================
+
+class Enemy {
+public:
+    struct Enemy_State {
+        GameObject* obj = nullptr;
+        float spinDegPerSec = 60.0f;        // 見栄え：Y回転速度
+        bool active = true;
+    };
+
+    void Initialize(AssetSpawner* spawner) {
+        m_spawner = spawner;
+        m_enemies.clear();
+        m_hasSpawned = false;
+    }
+
+    void Clear()
+    {
+        m_enemies.clear();
+        m_hasSpawned = false;
+    }
+
+    // CSV から tag="Enemy" 始まりの行をスポーン（collider=false 推奨）
+    void SpawnFromCSV(const std::vector<StageItem>& rows) {
+        if (!m_spawner || m_hasSpawned) return;
+
+        for (const auto& it : rows) {
+            if (it.tag.rfind(L"Enemy", 0) != 0) continue; // "Enemy"で始まる
+            // 障害物にしない推奨（必要なら collider=true でもOKだが押し戻されます）
+            GameObject* go = nullptr;
+            if (m_spawner->Has(it.key)) {
+                go = m_spawner->SpawnFBX(it.key, it.pos, it.scale, it.layer, it.tag);
+            }
+            else if (m_spawner->Has(L"Enemy")) {
+                go = m_spawner->SpawnFBX(L"Enemy", it.pos, it.scale, it.layer, it.tag);
+            }
+            if (!go) continue;
+
+            Enemy_State e{};
+            e.obj = go;
+            e.spinDegPerSec = 60.0f; // デフォルト速度
+            m_enemies.emplace_back(e);
+        }
+        m_hasSpawned = true;
+    }
+
+    // 1フレーム更新：回転＆ダメージ判定
+    // 戻り値：このフレームでダメージが入ったか（HUDトースト等に使える）
+    bool Update(Player& player, double dt) {
+        using namespace DirectX;
+        bool damaged = false;
+        const float dts = static_cast<float>(dt);
+
+        for (auto& e : m_enemies) {
+            if (!e.active || !e.obj) continue;
+            auto* mdl = e.obj->GetModel();
+            if (!mdl) continue;
+
+            // 見栄え
+            auto r = mdl->GetRotationDeg();
+            r.y += e.spinDegPerSec * dts;
+            mdl->SetRotationEuler(r);
+
+            // 当たり判定
+            AABB box{};
+            mdl->ComputeWorldAABB(box);
+
+            if (CapsuleIntersectsAABB(player, box)) {
+                // Player 側が無敵でなければダメージ
+                if (!player.IsInvincible()) {
+                    DirectX::XMFLOAT3 center{
+                           (box.min.x + box.max.x) * 0.5f,
+                           (box.min.y + box.max.y) * 0.5f,
+                           (box.min.z + box.max.z) * 0.5f
+                    };
+
+                    auto pc = player.Position();
+                    float dirX = pc.x - center.x;
+                    float dirZ = pc.z - center.z;
+
+                    if (player.TryHit(1)) {
+                        // ノックバック適用
+                        player.ApplyKnockback(dirX, dirZ, /*power*/4.5f, /*dur*/0.25f);
+                    }
+                    damaged = true;
+                }
+            }
+        }
+        return damaged;
+    }
+
+    int Count() const { return static_cast<int>(m_enemies.size()); }
+
+private:
+    AssetSpawner* m_spawner = nullptr;
+    std::vector<Enemy_State> m_enemies;
+    bool m_hasSpawned = false;
+
+    // 簡易カプセル vs AABB：縦方向の重なり && XZ円（半径r）とAABBのめり込み
+    static bool CapsuleIntersectsAABB(const Player& player, const AABB& aabb) {
+        using namespace DirectX;
+        const XMFLOAT3 c = player.Position();
+        const float r = player.Radius();
+        const float hh = player.HalfHeight();
+
+        // 縦（Y）の重なり：カプセルの最下端/最上端とAABBの範囲
+        const float minY = c.y - hh - r;
+        const float maxY = c.y + hh + r;
+        if (maxY < aabb.min.y) return false;
+        if (minY > aabb.max.y) return false;
+
+        // XZ 最近点 → 円半径で判定
+        const float cx = std::clamp(c.x, aabb.min.x, aabb.max.x);
+        const float cz = std::clamp(c.z, aabb.min.z, aabb.max.z);
+        const float dx = c.x - cx;
+        const float dz = c.z - cz;
+        const float d2 = dx * dx + dz * dz;
+        return (d2 <= (r + 1e-4f) * (r + 1e-4f));
+    }
+};
+
+
+
+
 
 //Source/Game/GameOver_Scene.cpp
 #include "Source/Game/GameOver_Scene.h"
@@ -324,6 +464,141 @@ public:
     GameSceneState GetState() const override;
 };
 
+
+
+
+//Source/Game/Goal.h
+#pragma once
+#include <vector>
+#include <string>
+#include <DirectXMath.h>
+#include "Source/DirectX/GameObject.h"
+#include "Source/DirectX/PhysicsWorld.h"
+#include "Source/Game/AssetSpawner.h"
+#include "Source/Game/StageCSV.h"
+#include "Source/Game/Player.h"
+//==================================================
+// Goal
+// 役割：ゴールのスポーン、見栄え（回転）、接触判定（プレイヤー）
+//==================================================
+
+
+class Goal {
+public:
+    struct Goal_State {
+        GameObject* obj = nullptr;
+        int  requiredCoins = -1;    // -1なら外部の既定値を使う
+        bool active = true;
+        float spinDegPerSec = 45.0f;
+    };
+
+    void Initialize(AssetSpawner* spawner) {
+        m_spawner = spawner;
+        m_goals.clear();
+        m_hasSpawned = false;
+    }
+
+    // CSV: tag="Goal" / "Goal:10" など、collider=0 推奨
+    void SpawnFromCSV(const std::vector<StageItem>& rows) {
+        if (!m_spawner || m_hasSpawned) return;
+
+        for (const auto& it : rows) {
+            if (it.tag.rfind(L"Goal", 0) != 0) continue; // 先頭一致
+
+            GameObject* go = nullptr;
+            if (m_spawner->Has(it.key)) {
+                go = m_spawner->SpawnFBX(it.key, it.pos, it.scale, it.layer, it.tag);
+            }
+            else if (m_spawner->Has(L"Goal")) {
+                go = m_spawner->SpawnFBX(L"Goal", it.pos, it.scale, it.layer, it.tag);
+            }
+            if (!go) continue;
+
+            Goal_State g{};
+            g.obj = go;
+            g.spinDegPerSec = 45.0f;
+
+            // tag="Goal:数字" を簡易パース
+            int req = -1;
+            const std::wstring& tag = it.tag;
+            size_t col = tag.find(L':');
+            if (col != std::wstring::npos && col + 1 < tag.size()) {
+                try {
+                    req = std::stoi(tag.substr(col + 1));
+                    if (req < 0) req = -1;
+                }
+                catch (...) { req = -1; }
+            }
+            g.requiredCoins = req;
+
+            m_goals.emplace_back(g);
+        }
+        m_hasSpawned = true;
+    }
+
+    void Tick(double dt) {
+        const float dts = static_cast<float>(dt);
+        for (auto& g : m_goals) {
+            if (!g.active || !g.obj) continue;
+            auto* mdl = g.obj->GetModel();
+            if (!mdl) continue;
+
+            // 回転はなし
+            /*
+            auto r = mdl->GetRotationDeg();
+            r.y += g.spinDegPerSec * dts;
+            mdl->SetRotationEuler(r);
+            */
+        }
+    }
+
+    // プレイヤーと接触しているゴールを返す（最初に見つかった1つ）
+    Goal_State* HitTest(const Player& player) {
+        using namespace DirectX;
+        for (auto& g : m_goals) {
+            if (!g.active || !g.obj) continue;
+            auto* mdl = g.obj->GetModel();
+            if (!mdl) continue;
+
+            AABB box{};
+            mdl->ComputeWorldAABB(box);
+            if (CapsuleIntersectsAABB(player, box)) {
+                return &g;
+            }
+        }
+        return nullptr;
+    }
+
+    void Clear() {
+        m_goals.clear();
+        m_hasSpawned = false;
+    }
+
+private:
+    AssetSpawner* m_spawner = nullptr;
+    std::vector<Goal_State> m_goals;
+    bool m_hasSpawned = false;
+
+    static bool CapsuleIntersectsAABB(const Player& player, const AABB& aabb) {
+        using namespace DirectX;
+        const XMFLOAT3 c = player.Position();
+        const float r = player.Radius();
+        const float hh = player.HalfHeight();
+
+        // 縦（Y）
+        const float minY = c.y - hh - r;
+        const float maxY = c.y + hh + r;
+        if (maxY < aabb.min.y) return false;
+        if (minY > aabb.max.y) return false;
+
+        // XZ 円と AABB の最近点
+        const float cx = std::clamp(c.x, aabb.min.x, aabb.max.x);
+        const float cz = std::clamp(c.z, aabb.min.z, aabb.max.z);
+        const float dx = c.x - cx;
+        const float dz = c.z - cz;
+        return (dx * dx + dz * dz <= (r + 1e-4f) * (r + 1e-4f));
+    }
+};
 
 
 
@@ -425,11 +700,7 @@ private:
 #include <cfloat>   // FLT_MAX
 #include <algorithm>
 
-#undef max
-#undef min
-
 using namespace DirectX;
-
 
 //--------------------------------------------------
 // Attach：ModelのローカルAABBから「原点→足元/中心」オフセットを自動計算
@@ -642,11 +913,34 @@ void Player::ResolveGround(const PhysicsWorld& physics, DirectX::XMFLOAT3& pos, 
 void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics, double dt)
 {
     if (!m_obj || !m_obj->GetModel()) return;
+
     Model* mdl = m_obj->GetModel();
+
+    // 無敵タイマの減衰
+    if (m_invulnT > 0.0f) {
+        m_invulnT = std::max(0.0f, m_invulnT - static_cast<float>(dt));
+    }
+
+    // ノックバック減衰
+    const float dts = static_cast<float>(dt);
+    float kbx = 0.0f, kbz = 0.0f;
+    if (m_knockT > 0.0f) {
+        const float t = m_knockT / m_knockDur;      // 1→0
+        const float damp = 0.95f;                   // 毎フレ減速（調整可）
+        kbx = m_knockVX * dts;
+        kbz = m_knockVZ * dts;
+        m_knockVX *= damp;
+        m_knockVZ *= damp;
+        m_knockT -= dts;
+        if (m_knockT <= 0.0f) {
+            m_knockVX = m_knockVZ = 0.0f;
+            m_knockT = 0.0f;
+            m_knockDisableInput = false;            // 入力復帰
+        }
+    }
 
     // 物理位置（カプセル中心）を基準にする
     XMFLOAT3 p = m_physPos;
-    const float dts = static_cast<float>(dt);
 
     // 前フレーム位置の確保（初回だけ現在位置で初期化）
     if (!m_hasPrevPhys)
@@ -669,10 +963,12 @@ void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics
 
     // --- 2) 入力 → 水平移動ベクトル（XZ、1フレームぶんの変位） ---
     XMVECTOR move = XMVectorZero();
-    if (input.IsKey('W')) move = XMVectorAdd(move, camF);
-    if (input.IsKey('S')) move = XMVectorSubtract(move, camF);
-    if (input.IsKey('D')) move = XMVectorAdd(move, camR);
-    if (input.IsKey('A')) move = XMVectorSubtract(move, camR);
+    if(!m_knockDisableInput) {
+        if (input.IsKey('W')) move = XMVectorAdd(move, camF);
+        if (input.IsKey('S')) move = XMVectorSubtract(move, camF);
+        if (input.IsKey('D')) move = XMVectorAdd(move, camR);
+        if (input.IsKey('A')) move = XMVectorSubtract(move, camR);
+    }
 
     float len = XMVectorGetX(XMVector3Length(move));
     if (len > 1e-6f) move = XMVectorScale(move, 1.0f / len);
@@ -689,10 +985,10 @@ void Player::Update(const Input& input, const Camera& cam, PhysicsWorld& physics
     }
 
     // --- 4) XZ から先に動かす → 壁で押し出し（スライド） ---
-    p.x += mv.x;
+    p.x += (mv.x + kbx);
     ResolveWall(physics, p);
 
-    p.z += mv.z;
+    p.z += (mv.z + kbz);
     ResolveWall(physics, p);
 
     // --- 5) Y を動かす → 接地で床に固定（埋まらせない） ---
@@ -768,6 +1064,8 @@ void Player::FitCapsuleToModel(float padding, float maxRadius)
 
 
 
+
+
 //Source/Game/Player.h
 #pragma once
 #include "Source/DirectX/GameObject.h"
@@ -775,6 +1073,9 @@ void Player::FitCapsuleToModel(float padding, float maxRadius)
 #include "Source/DirectX/Camera.h"
 #include "Source/Game/Gravity.h"
 #include <algorithm>
+#include <cmath>
+#undef max
+#undef min
 
 //==================================================
 // Player
@@ -819,6 +1120,49 @@ public:
     float Radius() const { return m_radius; }
     float HalfHeight() const { return m_halfHeight; }
 
+    // HP/無敵
+    void SetMaxHP(int hp) { m_maxHP = (hp > 0 ? hp : 1); m_hp = m_maxHP; }
+    int  HP() const { return m_hp; }
+    void RestoreFullHP() { m_hp = m_maxHP; }
+    bool IsInvincible() const { return m_invulnT > 0.0f; }
+    float InvulnRemaining() const { return m_invulnT; }      // 無敵中点滅時間
+    void SetInvulnDuration(float sec) { m_invulnDur = (sec > 0.0f ? sec : 0.0f); }
+
+    // ノックバック
+    void ApplyKnockback(float dirX, float dirZ, float power = 4.5f, float dur = 0.25f) {
+        // 方向の正規化（念のため）
+        const float len = std::sqrt(dirX * dirX + dirZ * dirZ);
+        if (len > 1e-6f) {
+            dirX /= len; dirZ /= len;
+        }
+        m_knockVX = dirX * power;
+        m_knockVZ = dirZ * power;
+        m_knockT = dur;
+        m_knockDur = std::max(1e-4f, dur);
+        m_knockDisableInput = true; // ノックバック中は入力移動を抑制
+    }
+
+    // ダメージ適用（無敵中ならfalseで何もしない）
+    bool TryHit(int damage = 1) {
+        if (IsInvincible()) return false;
+        m_hp = std::max(0, m_hp - std::max(1, damage));
+        m_invulnT = m_invulnDur;
+        return true;
+    }
+
+    // 無敵・ノックバック・速度などをリセット
+    void ClearCombatState()
+    {
+        m_invulnT = 0.0f;
+        m_knockVX = 0.0f;
+        m_knockVZ = 0.0f;
+        m_knockT = 0.0f;
+        m_knockDur = 0.25f;
+        m_knockDisableInput = false;
+        m_velY = 0.0f;           // Y速度も安全側に
+        m_onGround = false;      // 状態は再配置時に確定
+    }
+
 private:
     GameObject* m_obj = nullptr;
     Gravity     m_gravity;
@@ -831,6 +1175,19 @@ private:
     float m_jumpInitial = 5.5f;  // m/s
     float m_velY = 0.0f;
     bool  m_onGround = false;
+
+    // HP/無敵
+    int   m_maxHP = 3;
+    int   m_hp = 3;
+    float m_invulnT = 0.0f;  // 残り無敵秒
+    float m_invulnDur = 1.5f;  // 無敵時間（秒）
+
+    // ノックバック用
+    float m_knockVX = 0.0f;
+    float m_knockVZ = 0.0f;
+    float m_knockT = 0.0f;      // 残り時間
+    float m_knockDur = 0.25f;   // 総時間
+    bool  m_knockDisableInput = false;
 
     // 物理位置（カプセル中心）
     DirectX::XMFLOAT3 m_physPos{ 0,0,0 };
@@ -1227,7 +1584,6 @@ const wchar_t* GameSceneManager::CurrentName() const
 
 
 
-
 //Source/Game/GameSceneManager.h
 #pragma once
 #include <memory>
@@ -1260,6 +1616,7 @@ private:
     GameSceneID m_current{ GameSceneID::Title };
     std::unordered_map<GameSceneID, std::unique_ptr<GameSceneBase>> m_scenes;
 };
+
 
 
 
@@ -1393,8 +1750,6 @@ enum class GameSceneID
     Clear,
     GameOver
 };
-
-
 
 
 

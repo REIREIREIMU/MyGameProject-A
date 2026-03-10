@@ -7,6 +7,18 @@
 
 using namespace DirectX;
 
+namespace {
+    // 通常の着地許容
+    constexpr float kSnapTolerance = 0.12f;
+
+    // フォールバック（強制復帰）の「上面からの帯」サイズ
+    constexpr float kAabbForceSnapBandFrac = 0.20f; // ← 例：上 35% を“救済帯”に
+   
+    // XZ の内側判定に加える微小余白
+    constexpr float kXZInsidePadding = 1e-3f;
+
+} 
+
 //--------------------------------------------------
 // Attach：ModelのローカルAABBから「原点→足元/中心」オフセットを自動計算
 //--------------------------------------------------
@@ -183,34 +195,39 @@ void Player::ResolveGround(const PhysicsWorld& physics, DirectX::XMFLOAT3& pos, 
        //    - 角/境界ですり抜け判定になったフレームでも、足元がAABB内部に潜れば救う
        const float offset = (m_halfHeight + m_radius);
        const float currFootY = pos.y - offset;
-       const float epsXZ = 1e-4f;
-       const float epsY = 1e-4f;
+
        bool snapped = false;
-       float snapTopY = -FLT_MAX;
+       float bestTopY = -FLT_MAX;
 
        for (const auto& aabb : physics.StaticAABBs())
        {
            // XZ: 足元の水平位置が AABB 内（半径ぶん広げ）にあるか
-           if (pos.x + m_radius < aabb.min.x - epsXZ) continue;
-           if (pos.x - m_radius > aabb.max.x + epsXZ) continue;
-           if (pos.z + m_radius < aabb.min.z - epsXZ) continue;
-           if (pos.z - m_radius > aabb.max.z + epsXZ) continue;
+           if (pos.x + m_radius < aabb.min.x - kXZInsidePadding) continue;
+           if (pos.x - m_radius > aabb.max.x + kXZInsidePadding) continue;
+           if (pos.z + m_radius < aabb.min.z - kXZInsidePadding) continue;
+           if (pos.z - m_radius > aabb.max.z + kXZInsidePadding) continue;
+
+           const float topY = aabb.max.y;
+           const float botY = aabb.min.y;
+           const float h = (topY - botY);
+           const float band = std::max(0.0f, h * kAabbForceSnapBandFrac);
+           const float bandStartY = topY - band;
+           const float epsY = 1e-4f;
 
            // Y: 足元が AABB の「厚み」(min.y..max.y) の間に入り込んでいないか
            //    → 入っていたら、上面(max.y)に吸着させる
-           if (currFootY > aabb.min.y - epsY && currFootY < aabb.max.y + epsY)
+           if (currFootY > bandStartY - epsY && currFootY <= topY + epsY)
            {
-                // ※ 複数AABBがあり得るので、最も高い上面へスナップ
-                snapTopY = std::max(snapTopY, aabb.max.y);
-                snapped = true;
-               
+               if (topY > bestTopY) { bestTopY = topY;
+               snapped = true; }
            }
        }
        if (snapped)
        {
-           pos.y = snapTopY + offset; // ブロック上へ強制復帰
+           pos.y = bestTopY + offset; // ブロック上へ強制復帰
            m_velY = 0.0f;
            m_onGround = true;
+           return;
        }
    }
 }

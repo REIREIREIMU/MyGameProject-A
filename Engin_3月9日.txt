@@ -226,10 +226,10 @@ private:
 #pragma comment(lib, "d3dcompiler.lib")
 #include <windows.h>
 #include <cfloat> // FLT_MAX
-#include "Source/Game/StageCSV.h"
 
 #undef max
 #undef min
+
 using namespace DirectX;
 
 bool Direct3D::Initialize(HWND hWnd, int width, int height)
@@ -242,8 +242,8 @@ bool Direct3D::Initialize(HWND hWnd, int width, int height)
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
 
     if (!CreateDeviceAndSwapChain()) return false;
-    if (!CreateRenderTarget()) return false;
-    if (!CreateDepthStencil()) return false;
+    if (!CreateRenderTarget())       return false;
+    if (!CreateDepthStencil())       return false;
     SetViewport();
 
     // ランタイム系
@@ -260,74 +260,80 @@ bool Direct3D::Initialize(HWND hWnd, int width, int height)
 
 void Direct3D::RenderFrame()
 {
-    // 1) 入力更新
+    // 入力更新
     m_timer.Tick();
     const double dt = m_timer.DeltaSeconds();
     m_input.Update();
 
-    // 2) 終了要求（ESC）
+    // 終了要求（ESC）
     if (m_input.QuitRequested())
     {
         PostQuitMessage(0);
         return;
     }
 
-    // 3) ゲームシーン更新（入力・時間）
+    // ゲームシーン更新（入力・時間）
     m_game.Update(m_input, dt);
 
     // 現在シーンと状態
-    const GameSceneID cur = m_game.Scene().GetCurrent();
+    GameSceneID cur = m_game.Scene().GetCurrent();
     GameSceneState gst = m_game.Scene().GetState();
 
-    // 4) 背景クリア
+    // 背景クリア
     m_context->ClearRenderTargetView(m_rtv, gst.clearColor);
     m_context->ClearDepthStencilView(m_dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
 
     // 不透明描画ステート（3D描く場合に備えて先に適用しておく）
     m_states.BindDefaultOpaque(m_context);
 
-    // ここから分岐：Play 以外は3D非表示＋中央文字のみ ---
+    // Play 以外は3D非表示＋中央文字のみ ---
     if (cur != GameSceneID::Play)
     {
         if (cur == GameSceneID::Select && m_texSelectBG >= 0)
         {
-            // 1) フルスクリーン専用シェーダ
+            // フルスクリーン用シェーダ
             m_shaderFSQ.Set(m_context);
 
-            // 2) b0 は使わないが、共通コードとして恒等行列を渡しておく（無害）
-            using namespace DirectX;
+            // b0 は無害な恒等行列を入れておく
             XMMATRIX I = XMMatrixIdentity();
             m_cb.Update(m_context, I, I);
             m_cb.BindVS(m_context);
 
-            // 3) 背景テクスチャ（t0/s0）
+            // 背景テクスチャ
             m_textures.SetActive(m_texSelectBG);
             m_textures.BindPS(m_context, 0);
 
-            // 4) IA はレイアウト nullptr, VB/IB なし、トポロジだけ三角形リスト
+            // IA はレイアウト nullptr, VB/IB なし、トポロジだけ三角形リスト
             m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-            // 5) 不透明ステート（デフォルト）
+            // 不透明ステート（デフォルト）
             m_states.BindDefaultOpaque(m_context);
 
-            // 6) 3頂点だけ描く
+            // 3頂点だけ描く
             m_context->Draw(3, 0);
         }
 
-        // HUD: 左上情報（FPSなど）はそのまま（必要なければコメントアウト可）
+        // HUD
         {
             wchar_t buf[256];
+
+            // FPS
             swprintf_s(buf, L"FPS: %.1f", dt > 0.0 ? (1.0 / dt) : 0.0);
             m_hud.AddLine(buf);
+
+            // カメラ座標
             auto camPos = m_camera.GetPosition();
             swprintf_s(buf, L"Camera: (%.2f, %.2f, %.2f)", camPos.x, camPos.y, camPos.z);
             m_hud.AddLine(buf);
+
+            // 現在のシーン
             swprintf_s(buf, L"Scene: %s", m_game.Scene().CurrentName());
             m_hud.AddLine(buf);
+
             m_hud.Render(); // 左上
         }
 
-        // 画面中央のタイトル表示（必要なシーンだけ）
+        // 画面中央のタイトル表示
         switch (cur)
         {
         case GameSceneID::Title:
@@ -340,10 +346,20 @@ void Direct3D::RenderFrame()
             m_hud.RenderCentered(L"CLEAR");     // Clear
             break;
         case GameSceneID::Select:
-            // 指定がないため表示なし（必要なら m_hud.RenderCentered(L"SELECT");）
+            //m_hud.RenderCentered(L"SELECT");    //Select
             break;
         default:
             break;
+        }
+
+        // プレイシーンを再構築
+        if (m_prevScene != cur)
+        {
+            if (cur == GameSceneID::Play && m_playNeedsRespawn) {
+                RespawnPlayActors();
+                m_playNeedsRespawn = false;
+            }
+            m_prevScene = cur;
         }
 
         // 3D は描かない（プレイヤー・オブジェクト更新/描画スキップ）
@@ -351,20 +367,73 @@ void Direct3D::RenderFrame()
         return;
     }
 
-    // ここからPlayのみ：従来どおりプレイヤー/カメラ更新＋3D描画 ---
+    // ここから下プレイシーンのみ
 
-    // 5) プレイヤー更新（移動・ジャンプ・接地）
+    DrawPlayBackground(
+        m_context,          // ctx
+        m_shaderFSQ,        // Fullscreen シェーダ
+        m_cb,               // b0
+        m_textures,         // テクスチャ管理
+        m_texPlayBG,        // Play 背景の index
+        m_dssNoDepth        // 深度無効ステート
+    );
+
+    // プレイヤー更新（移動・ジャンプ・接地）
     m_player.Update(m_input, m_camera, m_physics, dt);
 
-    // 6) カメラ更新（TPS Orbit を優先）
-    auto playerPos = m_player.Position();
-    m_camera.UpdateOrbitMouse(m_input, &m_physics, playerPos);
+    // カメラ更新（TPS Orbit を優先）
+    m_camera.UpdateOrbitMouse(m_input, &m_physics, m_player.Position());
 
-    // 7') シーン演出（回転/拡大/移動）を全オブジェクトに適用
+    // アイテム更新（回転・取得）
+    if (m_items.Update(m_player, dt)) {
+        m_pickupToastTimer = 1.0;               // 1秒表示
+        m_pickupToastText = L"GET: Coin!";      // アイテム取得表示
+    }
+
+    // 敵更新（回転・ダメージ・ノックバック）
+    if (m_enemies.Update(m_player, dt)) {
+        m_damageToastTimer = 0.7;
+        m_damageToastText = L"HIT!";
+    }
+
+    // ゴール更新
+    m_goals.Tick(dt);
+
+    // ゴール接触判定
+    if (Goal::Goal_State* g = m_goals.HitTest(m_player)) {
+        // 必要コイン数（個別指定があれば優先、無ければ既定）
+        const int need = (g->requiredCoins >= 0) ? g->requiredCoins : m_goalRequiredCoinsDefault;
+        const int have = m_inventory.Count(ItemType::Coin);
+
+        if (have >= need) {
+            // 条件達成したらクリアへ
+            m_game.Scene().SwitchTo(GameSceneID::Clear);
+        }
+        else {
+            // 未達なら通知表示
+            wchar_t buf[128];
+            swprintf_s(buf, L"Need %d Coin(s)! (%d/%d)", need, have, need);
+            m_goalToastText = buf;
+            m_goalToastTimer = 1.0;
+        }
+    }
+
+    // シーン演出（回転/拡大/移動）を全オブジェクトに適用
     for (auto& obj : m_objects)
     {
         Model* mdl = obj.GetModel();
         if (!mdl) continue;
+
+        const std::wstring& tag = obj.GetTag();
+        const bool isItem   = !tag.empty() && tag.rfind(L"Item",  0) == 0;
+        const bool isEnemy  = !tag.empty() && tag.rfind(L"Enemy", 0) == 0;
+        const bool isGoal   = !tag.empty() && tag.rfind(L"Goal",  0) == 0;
+        const bool isPlayer = !tag.empty() && tag == L"Player";
+
+        if (isItem || isEnemy || isGoal || isPlayer) {
+            // 各 Manager が回転・位置を決めるので上書きしない
+            continue;
+        }
 
         TransformAccum& acc = m_objAccum[&obj];
 
@@ -376,72 +445,143 @@ void Direct3D::RenderFrame()
         if (gst.rotateEnable[1]) acc.rotDeg.y += DirectX::XMConvertToDegrees(ry);
         if (gst.rotateEnable[2]) acc.rotDeg.z += DirectX::XMConvertToDegrees(rz);
 
-        // 拡大（下限クランプ）
+        // 拡大
         if (gst.scaleEnable[0]) acc.scale.x = std::max(kMinScale, acc.scale.x + static_cast<float>(gst.scaleRate3[0] * dt));
         if (gst.scaleEnable[1]) acc.scale.y = std::max(kMinScale, acc.scale.y + static_cast<float>(gst.scaleRate3[1] * dt));
         if (gst.scaleEnable[2]) acc.scale.z = std::max(kMinScale, acc.scale.z + static_cast<float>(gst.scaleRate3[2] * dt));
 
-        // 平行移動（ワールド座標で直接）
+        // 平行移動
         DirectX::XMFLOAT3 p = mdl->GetPosition();
         if (gst.moveEnable[0]) p.x += static_cast<float>(gst.moveSpeed3[0] * dt);
         if (gst.moveEnable[1]) p.y += static_cast<float>(gst.moveSpeed3[1] * dt);
         if (gst.moveEnable[2]) p.z += static_cast<float>(gst.moveSpeed3[2] * dt);
         mdl->SetPosition(p);
 
-        // 累積した回転・スケールを適用
+        // 反映
         mdl->SetRotationEuler(acc.rotDeg);
         mdl->SetScale(acc.scale);
     }
 
-    // HUD 左上（FPS等）
+    // HUD 左上
     {
+
         wchar_t buf[256];
+
+        // FPS
         swprintf_s(buf, L"FPS: %.1f", dt > 0.0 ? (1.0 / dt) : 0.0);
         m_hud.AddLine(buf);
+
+        // カメラ座標
         auto camPos = m_camera.GetPosition();
         swprintf_s(buf, L"Camera: (%.2f, %.2f, %.2f)", camPos.x, camPos.y, camPos.z);
         m_hud.AddLine(buf);
+
+        // プレイヤー座標
         auto p = m_player.Position();
         swprintf_s(buf, L"Player: (%.2f, %.2f, %.2f)", p.x, p.y, p.z);
         m_hud.AddLine(buf);
+
+        // 現在のシーン
         swprintf_s(buf, L"Scene: %s", m_game.Scene().CurrentName());
         m_hud.AddLine(buf);
+
+        // HP表示
+        std::wstring hpBar = L"HP: ";
+        for (int i = 0; i < m_player.HP(); ++i) hpBar += L"■";
+        m_hud.AddLine(hpBar);
+
+        // アイテム取得
+        swprintf_s(buf, L"Coin: %d", m_inventory.Count(ItemType::Coin));
+        m_hud.AddLine(buf);
+
         m_hud.Render();
     }
 
-    // 8) 3D描画
+    // 3D描画
     for (auto& obj : m_objects)
     {
+        // 点滅判定
+        const std::wstring& tag = obj.GetTag();
+        const bool isPlayer = (!tag.empty() && tag == L"Player");
+        if (isPlayer && m_player.IsInvincible())
+        {
+            // 0.1秒事に点滅
+            const float period = 0.10f;
+            const float half = period * 0.5f;
+            const float t = m_player.InvulnRemaining();
+            const float phase = fmodf(t, period);
+            const bool  visible = (phase < half);
+            if (!visible) {
+                // 今フレームは描かない
+                continue;
+            }
+        }
+
         obj.Update(m_input, static_cast<float>(dt));
         obj.Render(m_context, m_camera);
     }
 
-    // 9) 表示
+    if (m_pickupToastTimer > 0.0) {
+        m_hud.RenderCentered(m_pickupToastText, 0.08f, true);
+        m_pickupToastTimer -= dt;
+    }
+    if (m_damageToastTimer > 0.0) {
+        m_hud.RenderCentered(m_damageToastText, 0.10f, true);
+        m_damageToastTimer -= dt;
+    }
+    if (m_goalToastTimer > 0.0) {
+        m_hud.RenderCentered(m_goalToastText, 0.08f, true);
+        m_goalToastTimer -= dt;
+    }
+
+    // HPが0になったら「GameOver」へ
+    if (m_player.HP() <= 0 && cur == GameSceneID::Play) {
+        m_game.Scene().SwitchTo(GameSceneID::GameOver);
+    }
+
+    // 表示
     m_swapChain->Present(1, 0);
+
+    // 軽量リセット/再スポーン
+    GameSceneID now = m_game.Scene().GetCurrent();
+    if (m_prevScene != now)
+    {
+        if (m_prevScene == GameSceneID::Play &&
+            (now == GameSceneID::GameOver || now == GameSceneID::Clear))
+        {
+            BeginPlayResetLight();
+            m_playNeedsRespawn = true;
+        }
+        if (now == GameSceneID::Play && m_playNeedsRespawn) {
+            RespawnPlayActors();
+            m_playNeedsRespawn = false;
+        }
+        m_prevScene = now;
+    }
 }
 
 void Direct3D::Clear()
 {
     // Model 後始末
-    m_modelFBX.Release();
     m_objects.clear();
+    m_objAccum.clear();
 
     // 共有リソース後始末
     m_textures.Release();
     m_shaderBasic.Release();
+    m_shaderFSQ.Release();
     m_cb.Release();
     m_states.Release();
 
     // D3D11 後始末
-    if (m_rtv) { m_rtv->Release();       m_rtv = nullptr; }
-    if (m_swapChain) { m_swapChain->Release(); m_swapChain = nullptr; }
-    if (m_context) { m_context->Release();   m_context = nullptr; }
-    if (m_device) { m_device->Release();    m_device = nullptr; }
-    if (m_dsv) { m_dsv->Release();       m_dsv = nullptr; }
-    if (m_depthTex) { m_depthTex->Release();  m_depthTex = nullptr; }
+    if (m_rtv)        { m_rtv->Release(); m_rtv               = nullptr; }
+    if (m_swapChain)  { m_swapChain->Release(); m_swapChain   = nullptr; }
+    if (m_context)    { m_context->Release(); m_context       = nullptr; }
+    if (m_device)     { m_device->Release(); m_device         = nullptr; }
+    if (m_dsv)        { m_dsv->Release(); m_dsv               = nullptr; }
+    if (m_depthTex)   { m_depthTex->Release(); m_depthTex     = nullptr; }
+    if (m_dssNoDepth) { m_dssNoDepth->Release(); m_dssNoDepth = nullptr; }
 
-    if (m_vbFSQ) { m_vbFSQ->Release(); m_vbFSQ = nullptr; }
-    if (m_ibFSQ) { m_ibFSQ->Release(); m_ibFSQ = nullptr; }
     m_spawner.reset();
 
     CoUninitialize(); // COM 終了
@@ -507,6 +647,7 @@ bool Direct3D::CreateDepthStencil()
     dtd.SampleDesc.Count = 1;
     dtd.Usage = D3D11_USAGE_DEFAULT;
     dtd.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+
     HRESULT hr = m_device->CreateTexture2D(&dtd, nullptr, &m_depthTex);
     if (FAILED(hr) || !m_depthTex) return false;
 
@@ -515,6 +656,7 @@ bool Direct3D::CreateDepthStencil()
     dsvd.Format = dtd.Format;
     dsvd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
     dsvd.Texture2D.MipSlice = 0;
+
     hr = m_device->CreateDepthStencilView(m_depthTex, &dsvd, &m_dsv);
     if (FAILED(hr) || !m_dsv) return false;
 
@@ -523,146 +665,119 @@ bool Direct3D::CreateDepthStencil()
     return true;
 }
 
-struct FSQVertex { float x, y, z; float u, v; };
-
 bool Direct3D::CreateFullScreenQuad()
 {
-    // クリップ空間 [-1,+1] の全面、左上(0,0)・右下(1,1)のUV
-    FSQVertex verts[4] = {
-        { -1.f, -1.f, 0.f, 0.f, 1.f }, // 左下
-        { -1.f,  1.f, 0.f, 0.f, 0.f }, // 左上
-        {  1.f, -1.f, 0.f, 1.f, 1.f }, // 右下
-        {  1.f,  1.f, 0.f, 1.f, 0.f }, // 右上
-    };
-    uint16_t idx[6] = { 0,1,2, 2,1,3 };
-
-    // VB
-    D3D11_BUFFER_DESC vbd = {};
-    vbd.Usage = D3D11_USAGE_DEFAULT;
-    vbd.ByteWidth = sizeof(verts);
-    vbd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-    D3D11_SUBRESOURCE_DATA vinit{ verts, 0, 0 };
-    if (FAILED(m_device->CreateBuffer(&vbd, &vinit, &m_vbFSQ))) return false;
-
-    // IB
-    D3D11_BUFFER_DESC ibd = {};
-    ibd.Usage = D3D11_USAGE_DEFAULT;
-    ibd.ByteWidth = sizeof(idx);
-    ibd.BindFlags = D3D11_BIND_INDEX_BUFFER;
-    D3D11_SUBRESOURCE_DATA iinit{ idx, 0, 0 };
-    if (FAILED(m_device->CreateBuffer(&ibd, &iinit, &m_ibFSQ))) return false;
-
-    return true;
+    return true; // いまは不要
 }
 
 bool Direct3D::InitEngineObjects()
 {
-    // シェーダ（BasicShader.hlsl の VSTex/PSTex を ShaderProgram で）
+    // シェーダ
     if (!m_shaderBasic.Initialize(m_device, L"Shader\\BasicShader.hlsl",
         ShaderProgram::ShaderType::BasicTextured)) return false;
 
-    // b0（WVP + World）
+    // コンスタントバッファ
     if (!m_cb.Initialize(m_device)) return false;
 
     // テクスチャ群の読み込み
     {
         m_textures.Release();
-        if (!m_textures.Initialize(m_device, L"Assets\\Dirt.png"))    return false;
-        if (!m_textures.AddFromFile(m_device, L"Assets\\Stone_2.png")) return false;
-        if (!m_textures.AddFromFile(m_device, L"Assets\\Stone_1.png")) return false; // idx=2
+        if (!m_textures.Initialize (m_device, L"Assets\\Dirt.png"))     return false;
+        if (!m_textures.AddFromFile(m_device, L"Assets\\Stone_2.png"))  return false;
+        if (!m_textures.AddFromFile(m_device, L"Assets\\Stone_1.png"))  return false; // idx=2
         if (!m_textures.AddFromFile(m_device, L"Assets\\Water.png"))    return false; // idx=3
         if (!m_textures.AddFromFile(m_device, L"Assets\\Grass.png"))    return false; // idx=4
+        if (!m_textures.AddFromFile(m_device, L"Assets\\10YEN.png"))    return false; // idx=5
 
-        // フルスクリーン用
+        // フルスクリーン用シェーダ
         if (!m_shaderFSQ.Initialize(m_device, L"Shader\\FullscreenBG.hlsl",
             ShaderProgram::ShaderType::Fullscreen)) return false;
 
-        // 既存のテクスチャ群読込の続きに、Select 背景を追加
+        // セレクトシーン専用背景
         if (!m_textures.AddFromFile(m_device, L"Assets\\Default_b.png")) return false;
         m_texSelectBG = m_textures.Count() - 1;
 
+        // プレイシーン専用背景
+        if (m_textures.AddFromFile(m_device, L"Assets\\Default_a.png")) {
+            m_texPlayBG = m_textures.Count() - 1;
+        }
+        else {
+            m_texPlayBG = -1; // 無ければ -1 のまま（無背景で動作）
+        }
     }
 
-    // Camera
+    // カメラ
     if (!m_camera.Initialize(Aspect())) return false;
 
-    // 物理の初期化
+    // 物理
     m_physics.Initialize();
 
-    // AssetSpawner（登録）
+    // オブジェクトのスポーン登録
     m_spawner = std::make_unique<AssetSpawner>(m_device, &m_shaderBasic, &m_cb, &m_textures, &m_objects);
-    m_spawner->Register(L"Player", AssetSpawner::FbxAssetDesc{ L"Assets\\player_model.fbx", /*texIndex*/3 });
-    m_spawner->Register(L"Ground", AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/1 });
-    m_spawner->Register(L"Crate", AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",         /*texIndex*/2 });
+    m_spawner->Register(L"Player" , AssetSpawner::FbxAssetDesc{ L"Assets\\player_model.fbx", /*texIndex*/3 });
+    m_spawner->Register(L"Ground" , AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/1 });
+    m_spawner->Register(L"Ground2", AssetSpawner::FbxAssetDesc{ L"Assets\\Ground.fbx",        /*texIndex*/0 });
+    m_spawner->Register(L"Crate"  , AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/2 });
+    m_spawner->Register(L"Coin"   , AssetSpawner::FbxAssetDesc{ L"Assets\\10Yen.fbx",        /*texIndex*/5 });
+    m_spawner->Register(L"Enemy"  , AssetSpawner::FbxAssetDesc{ L"Assets\\Enemy.fbx",        /*texIndex*/2 });
+    m_spawner->Register(L"Rocket" , AssetSpawner::FbxAssetDesc{ L"Assets\\Rocket.fbx",       /*texIndex*/4 });
 
-    //    地面用ブロック（見た目=当たり）：例として原点付近に 1m 立方体を配置
-    //    以前の AddStaticAABB({-0.5,-0.5,0.0},{0.5,0.5,1.0}) は削除！
-    //    代わりにメッシュからワールド AABB を自動登録します。
-    if (m_spawner)
+    // 深度無効ステート
     {
-        // CSVからステージ配置を読み込む
-        std::vector<StageItem> items;
-        if (StageCSV::Load(L"Assets\\Stage\\stage01.csv", items))
-        {
-            for (const auto& it : items)
-            {
-                // 登録済みkeyかどうかは Spawn側でも弾かれるが、ここで弾いてもOK
-                // if (!m_spawner->Has(it.key)) continue;
+        D3D11_DEPTH_STENCIL_DESC dsd{};
+        dsd.DepthEnable = FALSE;
+        dsd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+        dsd.DepthFunc = D3D11_COMPARISON_ALWAYS;
+        dsd.StencilEnable = FALSE;
 
-                // 障害物としてPhysicsにAABB登録する（見た目一致）
-                if (it.collider)
-                {
-                    // 当たり判定あり
-                    m_spawner->SpawnObstacleFromModelBounds(
-                        it.key, it.pos, &m_physics,
-                        it.scale, it.rotDeg, it.layer, it.tag
-                    );
-                }
-                else
-                {
-                    // 当たり判定なし
-                    m_spawner->SpawnFBX(
-                        it.key, it.pos,
-                        it.scale, it.layer, it.tag
-                    );
-                }
-            }
-        }
-        else
-        {
-            // 読めなかった場合のフォールバック（何も置かない or 従来の手置き）
-            OutputDebugStringW(L"[StageCSV] Failed to load Assets\\Stage\\stage00.csv\n");
-        }
-
+        HRESULT hr = m_device->CreateDepthStencilState(&dsd, &m_dssNoDepth);
+        if (FAILED(hr) || !m_dssNoDepth) return false;
     }
 
-    // ===========================
+    // CSVをキャッシュ
+    m_stageRows.clear();
+
+    // ステージのCSVを読み込み
+    if (StageCSV::Load(L"Assets\\Stage\\stage01.csv", m_stageRows))
+    {
+        // 当たり判定が有効な物だけは最初にAABB登録
+        for (const auto& it : m_stageRows)
+        {
+            if (!it.collider) continue;
+            m_spawner->SpawnObstacleFromModelBounds(
+                it.key, it.pos, &m_physics, it.scale, it.rotDeg, it.layer, it.tag);
+        }
+    }
+    else
+    {
+        // CSVの読み込み失敗時
+        OutputDebugStringW(L"[StageCSV] Failed to load Assets\\Stage\\stage01.csv\n");
+    }
+
     // プレイヤーのスポーン（床の上）
-    // ===========================
     const PlayerSpawnConfig& cfg = m_game.PlayerSpawn();
 
-    // まずは仮スポーン（Yは高めにしておく）
+    // プレイヤーのスポーン位置を高めにしておく
     DirectX::XMFLOAT3 tempSpawn = cfg.position;
     tempSpawn.y = cfg.position.y + 5.0f;
-
     if (auto* pObj = m_spawner->SpawnFBX(L"Player", tempSpawn, cfg.scale, 0, L"Player"))
     {
         if (Model* mdl = pObj->GetModel())
             mdl->SetRotationEuler({ 0.0f, cfg.yawDeg, 0.0f });
 
         m_player.Attach(pObj);
-
-        // 固定値をやめて、モデルのローカルAABBからカプセルを自動設定
-        // これで「頭当たり判定が見た目より大きくてくぐれない」問題を潰す
         m_player.FitCapsuleToModel(/*padding*/0.06f, /*maxRadius*/0.35f);
 
-        // 確定したカプセルで床の上に中心を置き直す
+        // HP/無敵
+        m_player.SetMaxHP(3);
+        m_player.SetInvulnDuration(1.5f);
+        m_player.Reset();
+
+        // 床上へ補正して配置
         const float r = m_player.Radius();
         const float hh = m_player.HalfHeight();
-
         DirectX::XMFLOAT3 physSpawn = cfg.position;
 
-        // そのXZ直下で「最も高い床面(topY)」を探す
         float bestTopY = -FLT_MAX;
         for (const auto& box : m_physics.StaticAABBs())
         {
@@ -672,29 +787,24 @@ bool Direct3D::InitEngineObjects()
             if (physSpawn.z - r > box.max.z) continue;
             bestTopY = std::max(bestTopY, box.max.y);
         }
-
         if (bestTopY > -FLT_MAX / 2.0f)
         {
-            // カプセル中心を床の上へ（少し余裕）
             physSpawn.y = bestTopY + (hh + r) + 0.05f;
         }
         else
         {
-            // 床が見つからない場合は高め
             physSpawn.y = cfg.position.y + 5.0f;
         }
 
-        m_player.SetMoveSpeed(4.0f);
-        m_player.SetJumpSpeed(6.0f);
-        m_player.Reset();
-
-        // 最終確定（モデル原点は Player 側が自動補正）
+        // 最終確定（自動補正）
         m_player.SetPhysicsPosition(physSpawn);
     }
 
+    // 再スポーン有効
+    m_playNeedsRespawn = true;
+
     return true;
 }
-
 
 bool Direct3D::Resize(UINT width, UINT height)
 {
@@ -702,11 +812,11 @@ bool Direct3D::Resize(UINT width, UINT height)
     if (width == 0 || height == 0) return true; // 最小化対応
 
     // 既存 RTV/DSV を解放
-    if (m_rtv) { m_rtv->Release();      m_rtv = nullptr; }
-    if (m_dsv) { m_dsv->Release();      m_dsv = nullptr; }
+    if (m_rtv)      { m_rtv->Release();      m_rtv      = nullptr; }
+    if (m_dsv)      { m_dsv->Release();      m_dsv      = nullptr; }
     if (m_depthTex) { m_depthTex->Release(); m_depthTex = nullptr; }
 
-    m_width = static_cast<int>(width);
+    m_width  = static_cast<int>(width);
     m_height = static_cast<int>(height);
 
     HRESULT hr = m_swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
@@ -717,9 +827,136 @@ bool Direct3D::Resize(UINT width, UINT height)
     SetViewport();
 
     // アスペクトのみ更新
-    m_camera.Initialize(Aspect()); // 透視投影の aspect を更新
+    m_camera.Initialize(Aspect());
+    return true;
+}
+
+void Direct3D::BeginPlayResetLight()
+{
+    // 「アイテム」/「敵」を削除
+    for (auto it = m_objects.begin(); it != m_objects.end(); )
+    {
+        const std::wstring& tag = it->GetTag();
+        const bool isItem  = (!tag.empty() && tag.rfind(L"Item" , 0) == 0);
+        const bool isEnemy = (!tag.empty() && tag.rfind(L"Enemy", 0) == 0);
+        const bool isGoal  = (!tag.empty() && tag.rfind(L"Goal" , 0) == 0);
+        if (isItem || isEnemy || isGoal) {
+            m_objAccum.erase(&(*it));
+            it = m_objects.erase(it);
+        }
+        else {
+            ++it;
+        }
+    }
+
+    // オブジェクトの掃除
+    m_items.Clear();
+    m_enemies.Clear();
+    m_goals.Clear();
+
+    // インベントリを掃除
+    m_inventory.Clear();
+    m_pickupToastTimer = 0.0;
+    m_damageToastTimer = 0.0;
+    m_goalToastTimer   = 0.0;
+    m_pickupToastText.clear();
+    m_damageToastText.clear();
+    m_goalToastText.clear();
+
+    // 「プレイヤー」を削除
+    for (auto& obj : m_objects)
+    {
+        const std::wstring& tag = obj.GetTag();
+        if (!tag.empty() && tag == L"Player")
+        {
+            m_objAccum[&obj] = TransformAccum{}; // プレイヤー情報累積を完全削除
+            break;
+        }
+    }
+
+    // プレイヤーの状態を完全クリア
+    m_player.RestoreFullHP();
+    m_player.ClearCombatState();
+}
+
+bool Direct3D::RespawnPlayActors()
+{
+    // 念のため初期化
+    m_items.Initialize(m_spawner.get(), &m_inventory);
+    m_enemies.Initialize(m_spawner.get());
+    m_goals.Initialize(m_spawner.get());
+
+    // 「アイテム」/「敵」をキャッシュから再スポーン
+    if (!m_stageRows.empty()) {
+        m_items.SpawnFromCSV(m_stageRows);
+        m_enemies.SpawnFromCSV(m_stageRows);
+        m_goals.SpawnFromCSV(m_stageRows);
+    }
+
+    // プレイヤー再配置（状態リセット済み）
+    const PlayerSpawnConfig& cfg = m_game.PlayerSpawn();
+    m_player.RestoreFullHP();
+    m_player.ClearCombatState();
+
+    // 床上へ補正して配置
+    const float r = m_player.Radius();
+    const float hh = m_player.HalfHeight();
+    DirectX::XMFLOAT3 physSpawn = cfg.position;
+
+    float bestTopY = -FLT_MAX;
+    for (const auto& box : m_physics.StaticAABBs())
+    {
+        if (physSpawn.x + r < box.min.x) continue;
+        if (physSpawn.x - r > box.max.x) continue;
+        if (physSpawn.z + r < box.min.z) continue;
+        if (physSpawn.z - r > box.max.z) continue;
+        bestTopY = std::max(bestTopY, box.max.y);
+    }
+    if (bestTopY > -FLT_MAX / 2.0f) {
+        physSpawn.y = bestTopY + (hh + r) + 0.05f;
+    }
+    else {
+        physSpawn.y = cfg.position.y + 5.0f;
+    }
+    m_player.SetPhysicsPosition(physSpawn);
+
+    // カメラ初期位置
+    m_camera.SetPosition({ 0.0f, 1.0f, -4.0f });
+    m_camera.SetYawPitch(0.0f, DirectX::XMConvertToRadians(15.0f));
 
     return true;
+}
+
+void Direct3D::DrawPlayBackground(ID3D11DeviceContext* ctx, ShaderProgram& fsqShader,
+    TransformCB& cb, Texture& textures, int texIndex, ID3D11DepthStencilState* dssNoDepth)
+{
+    if (texIndex < 0 || !ctx) return;
+    ID3D11DepthStencilState* prevDSS = nullptr;
+    UINT prevRef = 0;
+    ctx->OMGetDepthStencilState(&prevDSS, &prevRef);
+
+    // 背景シェーダ
+    fsqShader.Set(ctx);
+
+    DirectX::XMMATRIX I = DirectX::XMMatrixIdentity();
+    cb.Update(ctx, I, I);
+    cb.BindVS(ctx);
+
+    // 背景テクスチャ
+    textures.SetActive(texIndex);
+    textures.BindPS(ctx, 0);
+
+    // 書き込みを一時的に無効化
+    ctx->OMSetDepthStencilState(dssNoDepth, 0);
+
+    // IAは頂点レイアウト不要
+    ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+    // 描画
+    ctx->Draw(3, 0);
+
+    ctx->OMSetDepthStencilState(prevDSS, prevRef);
+    if (prevDSS) prevDSS->Release();
 }
 
 
@@ -731,31 +968,36 @@ bool Direct3D::Resize(UINT width, UINT height)
 #include <d3d11.h>
 #include <DirectXMath.h>
 #include <wrl/client.h>
+#include <list>
 #include <vector>
 #include <string>
 #include <unordered_map>
 #include <algorithm>
 #include <memory>
 
-#include "Source/DirectX/ShaderProgram.h" // 統合シェーダ
-#include "Source/DirectX/TransformCB.h"   // b0: WVP + World
-#include "Source/DirectX/Texture.h"       // SRV/Sampler 管理
-#include "Source/DirectX/Input.h"         // 入力
-#include "Source/DirectX/Camera.h"        // View/Proj
-#include "Source/DirectX/Model.h"         // FBX モデル
-#include "Source/DirectX/GameObject.h"    // 描画単位
-#include "Source/DirectX/FrameTimer.h"    // 高精度タイマー
-#include "Source/DirectX/SimpleHUD.h"     // GDI HUD
-#include "Source/DirectX/RenderStateMG.h" // ステート群
-#include "Source/DirectX/PhysicsWorld.h"  // 簡易物理
-#include "Source/DirectX/Animator.h"      // 予備（将来スキン再生用）
+#include "Source/DirectX/ShaderProgram.h"   // 統合シェーダ
+#include "Source/DirectX/TransformCB.h"     // b0: WVP + World
+#include "Source/DirectX/Texture.h"         // SRV/Sampler 管理
+#include "Source/DirectX/Input.h"           // 入力
+#include "Source/DirectX/Camera.h"          // View/Proj
+#include "Source/DirectX/Model.h"           // FBX モデル
+#include "Source/DirectX/GameObject.h"      // 描画単位
+#include "Source/DirectX/FrameTimer.h"      // 高精度タイマー
+#include "Source/DirectX/SimpleHUD.h"       // GDI HUD
+#include "Source/DirectX/RenderStateMG.h"   // ステート群
+#include "Source/DirectX/PhysicsWorld.h"    // 簡易物理
+#include "Source/DirectX/Animator.h"        // 予備（未使用）
+#include "Source/DirectX/FBX.h"             // 参照だけ
 
 // Game 側
 #include "Source/Game/GameApp.h"
 #include "Source/Game/GameSceneID.h"
 #include "Source/Game/AssetSpawner.h"     // 三役集約
 #include "Source/Game/Player.h"
-#include "Source/Game/Gravity.h"
+#include "Source/Game/StageCSV.h"
+#include "Source/Game/ItemManager.h"
+#include "Source/Game/Enemy.h"
+#include "Source/Game/Goal.h"
 
 //==================================================
 // Direct3D
@@ -789,17 +1031,16 @@ private:
     HWND m_hWnd = nullptr;
     int  m_width = 1080;
     int  m_height = 720;
+
     ID3D11Device* m_device = nullptr;
     ID3D11DeviceContext* m_context = nullptr;
     IDXGISwapChain* m_swapChain = nullptr;
     ID3D11RenderTargetView* m_rtv = nullptr;
 
-    ID3D11Buffer* m_vbFSQ = nullptr;
-    ID3D11Buffer* m_ibFSQ = nullptr;
-
     // 深度ステンシル
     ID3D11Texture2D* m_depthTex = nullptr;
     ID3D11DepthStencilView* m_dsv = nullptr;
+    ID3D11DepthStencilState* m_dssNoDepth = nullptr; // 深度無効
 
     // エンジン要素
     Texture       m_textures;
@@ -813,21 +1054,39 @@ private:
     RenderStateMG m_states;
     ShaderProgram m_shaderFSQ;    // 背景用
 
-    // モデル（FBX のみ）
-    Model m_modelFBX;
-
     // GameObject 群
-    std::vector<GameObject> m_objects;
+    std::list<GameObject> m_objects;
 
-    // シーン
-    int     Image = 0;
+    // Scene
     GameApp m_game;
+    int     m_texSelectBG = -1;      // Select 背景テクスチャ index
+    int     m_texPlayBG   = -1;      // Play   背景テクスチャ index
 
-    int m_texSelectBG = -1;
-
-    // 資産登録・生成（集約）
+    // 資産生成
     std::unique_ptr<AssetSpawner> m_spawner;
-    Player                        m_player;
+
+    // ゲームオブジェクト
+    Inventory    m_inventory;        // ItemManager.h 内の統合クラス
+    Player       m_player;           // プレイヤー
+    ItemManager  m_items;            // アイテム
+    Enemy        m_enemies;          // 敵
+    Goal         m_goals;            // ゴール
+
+    // クリア条件（CSVになんも指定がなかった時用）
+    int m_goalRequiredCoinsDefault = 3;
+
+    // HUD管理
+    double       m_pickupToastTimer = 0.0;
+    std::wstring m_pickupToastText;
+    double       m_damageToastTimer = 0.0;
+    std::wstring m_damageToastText;
+    double       m_goalToastTimer = 0.0;
+    std::wstring m_goalToastText;
+
+    // 軽量リセット用
+    std::vector<StageItem> m_stageRows;         // CSV キャッシュ
+    bool        m_playNeedsRespawn = false;     // Play再入場時に再スポーンが必要
+    GameSceneID m_prevScene{ GameSceneID::Title };
 
     // D3D 初期化ヘルパ
     bool CreateDeviceAndSwapChain();
@@ -835,8 +1094,6 @@ private:
     void SetViewport();
     bool CreateDepthStencil();
     bool CreateFullScreenQuad();
-
-    // シェーダ/CB/テクスチャ/モデル等の初期化
     bool InitEngineObjects();
 
     // アスペクト比
@@ -850,8 +1107,12 @@ private:
     std::unordered_map<GameObject*, TransformAccum> m_objAccum;
     static constexpr float kMinScale = 0.001f; // 縮退防止
 
+    void BeginPlayResetLight();          // Play 離脱時：ランタイム掃除のみ（再スポーンはしない）
+    bool RespawnPlayActors();            // Play 入場時：キャッシュから再スポーン
+    void DrawPlayBackground(ID3D11DeviceContext* ctx, ShaderProgram& fsqShader, 
+                            TransformCB& cb, Texture& textures, int texIndex, 
+                            ID3D11DepthStencilState* dssNoDepth);
 };
-
 
 
 
@@ -1101,7 +1362,6 @@ void FBX::Release()
 
 
 
-
 //Source/DirectX/FBX.h
 #pragma once
 #include <d3d11.h>
@@ -1156,7 +1416,6 @@ private:
     DirectX::XMFLOAT3 m_localMin{ 0,0,0 };
     DirectX::XMFLOAT3 m_localMax{ 0,0,0 };
 };
-
 
 
 
@@ -2005,7 +2264,6 @@ private:
 
 
 
-
 //Source/DirectX/RenderStateMG.cpp
 #include "Source/DirectX/RenderStateMG.h"
 
@@ -2770,6 +3028,7 @@ bool Texture::CreateDefaultSampler(ID3D11Device* device,
 
 
 
+
 //Source/DirectX/Texture.h
 #pragma once
 #include <d3d11.h>
@@ -2835,7 +3094,6 @@ private:
     // 現在の表示対象 index
     int m_active = 0;
 };
-
 
 
 
