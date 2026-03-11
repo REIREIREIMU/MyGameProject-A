@@ -521,9 +521,20 @@ bool Direct3D::InitEngineObjects()
         // 当たり判定が有効な物だけは最初にAABB登録
         for (const auto& it : m_stageRows)
         {
+
+            const bool isItem    = (!it.tag.empty() && it.tag.rfind(L"Item", 0)  == 0);
+            const bool isEnemy   = (!it.tag.empty() && it.tag.rfind(L"Enemy", 0) == 0);
+            const bool isGoal    = (!it.tag.empty() && it.tag.rfind(L"Goal", 0)  == 0);
             const bool isTerrain = (!it.tag.empty() && it.tag == L"Terrain");
 
-            // 1) まず見た目（Model+GameObject）を作る
+            // 1) 初期ロードでは Item/Enemy/Goal を作らない
+            if (isItem || isEnemy || isGoal)
+            {
+                // ここは Play 入場時 (RespawnPlayActors) に各 Manager がスポーンする
+                continue;
+            }
+
+            // 2) まず見た目（Model+GameObject）を作る
             GameObject* go = nullptr;
             if (m_spawner->Has(it.key)) {
                 go = m_spawner->SpawnFBX(it.key, it.pos, it.scale, it.layer, it.tag);
@@ -534,7 +545,7 @@ bool Direct3D::InitEngineObjects()
             }
             if (!go) continue;
 
-            // 2) 物理登録
+            // 3) 物理登録
             if (isTerrain) {
                 // Terrain: 三角形をワールド座標で抽出して登録
                 std::vector<WorldTriangle> tris;
@@ -543,8 +554,9 @@ bool Direct3D::InitEngineObjects()
             }
             else if (it.collider) {
                 // それ以外のコライダは従来通り AABB ボックスでOK
-                m_spawner->SpawnObstacleFromModelBounds(it.key, it.pos, &m_physics,
-                    it.scale, it.rotDeg, it.layer, it.tag);
+                AABB worldBox{};
+                go->GetModel()->ComputeWorldAABB(worldBox);
+                m_physics.AddStaticAABB(worldBox.min, worldBox.max);
             }
         }
     }

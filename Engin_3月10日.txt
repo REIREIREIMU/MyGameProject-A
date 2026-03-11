@@ -716,7 +716,7 @@ bool Direct3D::InitEngineObjects()
     m_spawner = std::make_unique<AssetSpawner>(m_device, &m_shaderBasic, &m_cb, &m_textures, &m_objects);
     m_spawner->Register(L"Player" , AssetSpawner::FbxAssetDesc{ L"Assets\\player_model.fbx", /*texIndex*/3 });
     m_spawner->Register(L"Ground" , AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/1 });
-    m_spawner->Register(L"Ground2", AssetSpawner::FbxAssetDesc{ L"Assets\\Ground.fbx",        /*texIndex*/0 });
+    m_spawner->Register(L"Ground2", AssetSpawner::FbxAssetDesc{ L"Assets\\Ground_2.fbx",        /*texIndex*/0 });
     m_spawner->Register(L"Crate"  , AssetSpawner::FbxAssetDesc{ L"Assets\\model.fbx",        /*texIndex*/2 });
     m_spawner->Register(L"Coin"   , AssetSpawner::FbxAssetDesc{ L"Assets\\10Yen.fbx",        /*texIndex*/5 });
     m_spawner->Register(L"Enemy"  , AssetSpawner::FbxAssetDesc{ L"Assets\\Enemy.fbx",        /*texIndex*/2 });
@@ -743,9 +743,31 @@ bool Direct3D::InitEngineObjects()
         // 当たり判定が有効な物だけは最初にAABB登録
         for (const auto& it : m_stageRows)
         {
-            if (!it.collider) continue;
-            m_spawner->SpawnObstacleFromModelBounds(
-                it.key, it.pos, &m_physics, it.scale, it.rotDeg, it.layer, it.tag);
+            const bool isTerrain = (!it.tag.empty() && it.tag == L"Terrain");
+
+            // 1) まず見た目（Model+GameObject）を作る
+            GameObject* go = nullptr;
+            if (m_spawner->Has(it.key)) {
+                go = m_spawner->SpawnFBX(it.key, it.pos, it.scale, it.layer, it.tag);
+                if (go && go->GetModel()) {
+                    // 回転がCSVで必要なら反映（SpawnFBXに rot を足す設計でもOK）
+                    go->GetModel()->SetRotationEuler(it.rotDeg);
+                }
+            }
+            if (!go) continue;
+
+            // 2) 物理登録
+            if (isTerrain) {
+                // Terrain: 三角形をワールド座標で抽出して登録
+                std::vector<WorldTriangle> tris;
+                go->GetModel()->ExtractWorldTriangles(tris);
+                m_physics.AddTerrainTriangles(tris);
+            }
+            else if (it.collider) {
+                // それ以外のコライダは従来通り AABB ボックスでOK
+                m_spawner->SpawnObstacleFromModelBounds(it.key, it.pos, &m_physics,
+                    it.scale, it.rotDeg, it.layer, it.tag);
+            }
         }
     }
     else
@@ -1260,7 +1282,7 @@ bool FBX::LoadMesh(ID3D11Device* device, const wchar_t* fbxPath)
     FbxLayerElement::EMappingMode nrmMap = normals ? normals->GetMappingMode() : FbxLayerElement::eByPolygonVertex;
     FbxLayerElement::EReferenceMode nrmRef = normals ? normals->GetReferenceMode() : FbxLayerElement::eDirect;
 
-    // ★ ローカル AABB 初期化
+    // ローカル AABB 初期化
     XMFLOAT3 bmin{ +FLT_MAX, +FLT_MAX, +FLT_MAX };
     XMFLOAT3 bmax{ -FLT_MAX, -FLT_MAX, -FLT_MAX };
 
@@ -1294,7 +1316,7 @@ bool FBX::LoadMesh(ID3D11Device* device, const wchar_t* fbxPath)
             vx.nrm = XMFLOAT3((float)n[0], (float)n[1], (float)n[2]);
             vx.tan = XMFLOAT4(0, 0, 0, 1);
 
-            // ★ AABB 更新
+            // AABB 更新
             bmin.x = std::min(bmin.x, vx.pos.x);
             bmin.y = std::min(bmin.y, vx.pos.y);
             bmin.z = std::min(bmin.z, vx.pos.z);
@@ -1307,10 +1329,8 @@ bool FBX::LoadMesh(ID3D11Device* device, const wchar_t* fbxPath)
         }
     }
 
-    // ★ ローカル AABB を保存
+    // ローカル AABB を保存
     m_localMin = bmin; m_localMax = bmax;
-
-    // 簡易タンジェント（省略：既存実装があれば流用）
 
     // D3D VB/IB
     {
@@ -1332,6 +1352,19 @@ bool FBX::LoadMesh(ID3D11Device* device, const wchar_t* fbxPath)
         if (m_ib) { m_ib->Release(); m_ib = nullptr; }
         HRESULT hr = device->CreateBuffer(&bd, &init, &m_ib);
         if (FAILED(hr) || !m_ib) { DBG(L"[FBX] CreateBuffer(IB) failed.\n"); return false; }
+    }
+
+    m_triangles.clear();
+    m_triangles.reserve(indices.size() / 3);
+    for (size_t i = 0; i + 2 < indices.size(); i += 3) {
+        const auto i0 = indices[i + 0];
+        const auto i1 = indices[i + 1];
+        const auto i2 = indices[i + 2];
+        FBXTriangle tri;
+        tri.v0 = vertices[i0].pos;
+        tri.v1 = vertices[i1].pos;
+        tri.v2 = vertices[i2].pos;
+        m_triangles.push_back(tri);
     }
 
     m_indexCount = (UINT)indices.size();
@@ -1370,6 +1403,7 @@ void FBX::Release()
 #include <DirectXMath.h>
 #include <string>
 #include <fbxsdk.h>
+#include <vector>
 
 //==================================================
 // FBX
@@ -1377,6 +1411,10 @@ void FBX::Release()
 // 変更点：読み込み時に「ローカル座標系のバウンディングボックス（min/max）」を記録し、
 //         GetLocalBounds で取得できるようにした。
 //==================================================
+struct FBXTriangle {
+    DirectX::XMFLOAT3 v0, v1, v2; // ローカル座標（三角形の3頂点）
+};
+
 class FBX
 {
 public:
@@ -1392,10 +1430,14 @@ public:
     std::wstring GetFirstDiffuseTexturePath() const { return m_firstTexturePath; }
     UINT GetIndexCount() const { return m_indexCount; }
 
-    // ★ 追加：ローカル AABB（メッシュ座標系）の取得
+    // ローカル AABB（メッシュ座標系）の取得
     void GetLocalBounds(DirectX::XMFLOAT3& outMin, DirectX::XMFLOAT3& outMax) const
     {
         outMin = m_localMin; outMax = m_localMax;
+    }
+
+    void GetLocalTriangles(std::vector<FBXTriangle>& out) const {
+        out = m_triangles; // コピーでOK（必要なら参照返しに変更）
     }
 
 private:
@@ -1414,9 +1456,12 @@ private:
     // 最初の Diffuse テクスチャパス
     std::wstring m_firstTexturePath;
 
-    // ★ 追加：ローカル AABB（LoadMesh 時に頂点を走査して更新）
+    // ローカル AABB（LoadMesh 時に頂点を走査して更新）
     DirectX::XMFLOAT3 m_localMin{ 0,0,0 };
     DirectX::XMFLOAT3 m_localMax{ 0,0,0 };
+
+    // ローカル三角形
+    std::vector<FBXTriangle> m_triangles; 
 };
 
 
@@ -1735,7 +1780,6 @@ void Input::OnMouseMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 
 
 
-
 //Source/DirectX/Input.h
 #pragma once
 #include <windows.h>
@@ -1932,7 +1976,32 @@ void Model::Render(ID3D11DeviceContext* ctx, const Camera& cam)
     if (m_fbxLoaded) m_fbx.Draw(ctx);
 }
 
-// ★ 追加：ワールド AABB（回転込み）
+void Model::ExtractWorldTriangles(std::vector<WorldTriangle>& out) const
+{
+    out.clear();
+    if (!m_fbxLoaded) return;
+
+    // FBXからローカル三角形を取得
+    std::vector<FBXTriangle> locals;
+    m_fbx.GetLocalTriangles(locals);
+
+    using namespace DirectX;
+    const XMMATRIX W = BuildWorld();
+
+    out.reserve(locals.size());
+    for (const auto& t : locals) {
+        WorldTriangle wt;
+        XMVECTOR p0 = XMVector3TransformCoord(XMLoadFloat3(&t.v0), W);
+        XMVECTOR p1 = XMVector3TransformCoord(XMLoadFloat3(&t.v1), W);
+        XMVECTOR p2 = XMVector3TransformCoord(XMLoadFloat3(&t.v2), W);
+        XMStoreFloat3(&wt.v0, p0);
+        XMStoreFloat3(&wt.v1, p1);
+        XMStoreFloat3(&wt.v2, p2);
+        out.push_back(wt);
+    }
+}
+
+// ワールド AABB（回転込み）
 void Model::ComputeWorldAABB(AABB& out) const
 {
     // ローカル AABB の 8 コーナーを列挙
@@ -2033,6 +2102,8 @@ public:
         outMin = m_localMin;
         outMax = m_localMax;
     }
+
+    void ExtractWorldTriangles(std::vector<WorldTriangle>& out) const;
 
     // ワールド AABB（回転込みで正確）
     void ComputeWorldAABB(AABB& out) const;
@@ -2212,6 +2283,86 @@ float PhysicsWorld::ResolveCapsuleCeiling(const DirectX::XMFLOAT3& pos, float ra
     return pushDown;
 }
 
+// 地形登録
+void PhysicsWorld::AddTerrainTriangles(const std::vector<WorldTriangle>& tris)
+{
+    // 連続地形なら1回の大量追加でOK。必要に応じて reserve やBVH構築に差し替え可
+    m_terrain.insert(m_terrain.end(), tris.begin(), tris.end());
+}
+
+// バリセントリックで三角形内判定
+static inline bool PointInTriangleBarycentric(
+    const DirectX::XMFLOAT3& p,
+    const DirectX::XMFLOAT3& a,
+    const DirectX::XMFLOAT3& b,
+    const DirectX::XMFLOAT3& c,
+    float eps = 1e-5f)
+{
+    using namespace DirectX;
+    XMVECTOR P = XMLoadFloat3(&p);
+    XMVECTOR A = XMLoadFloat3(&a);
+    XMVECTOR B = XMLoadFloat3(&b);
+    XMVECTOR C = XMLoadFloat3(&c);
+
+    XMVECTOR v0 = XMVectorSubtract(B, A);
+    XMVECTOR v1 = XMVectorSubtract(C, A);
+    XMVECTOR v2 = XMVectorSubtract(P, A);
+
+    float d00 = XMVectorGetX(XMVector3Dot(v0, v0));
+    float d01 = XMVectorGetX(XMVector3Dot(v0, v1));
+    float d11 = XMVectorGetX(XMVector3Dot(v1, v1));
+    float d20 = XMVectorGetX(XMVector3Dot(v2, v0));
+    float d21 = XMVectorGetX(XMVector3Dot(v2, v1));
+
+    float denom = d00 * d11 - d01 * d01;
+    if (fabsf(denom) < eps) return false; // 面がほぼ退化
+
+    float v = (d11 * d20 - d01 * d21) / denom;
+    float w = (d00 * d21 - d01 * d20) / denom;
+    float u = 1.0f - v - w;
+
+    return (u >= -eps && v >= -eps && w >= -eps);
+}
+
+// (x,z) 真上or真下の三角形平面と交点を求め、最も高いYを返す
+float PhysicsWorld::SampleGroundHeight(float x, float z) const
+{
+    using namespace DirectX;
+    const float NEG_INF = -1e9f;
+
+    float bestY = NEG_INF;
+
+    for (const auto& t : m_terrain)
+    {
+        // 三角形の法線
+        XMVECTOR A = XMLoadFloat3(&t.v0);
+        XMVECTOR B = XMLoadFloat3(&t.v1);
+        XMVECTOR C = XMLoadFloat3(&t.v2);
+        XMVECTOR N = XMVector3Normalize(XMVector3Cross(XMVectorSubtract(B, A), XMVectorSubtract(C, A)));
+        float Ny = XMVectorGetY(N);
+
+        // 垂直射影でYを解く： (x,z) を固定、平面方程式 N.(P - A) = 0 より
+        // Y = Ay - (Nx*(x - Ax) + Nz*(z - Az)) / Ny
+        if (fabsf(Ny) < 1e-5f) continue;
+
+        XMFLOAT3 a; XMStoreFloat3(&a, A);
+        XMFLOAT3 n; XMStoreFloat3(&n, N);
+
+        float y = a.y - (n.x * (x - a.x) + n.z * (z - a.z)) / n.y;
+
+        // 得られたP(x,y,z)が三角形内部かチェック（3Dバリセントリック）
+        XMFLOAT3 P{ x, y, z };
+        if (!PointInTriangleBarycentric(P, t.v0, t.v1, t.v2)) continue;
+
+        // 上向き面だけ採用すると安定（必要に応じてNy>0のみ許可）
+        if (Ny <= 0.0f) continue;
+
+        if (y > bestY) bestY = y;
+    }
+
+    return bestY;
+}
+
 
 
 
@@ -2238,9 +2389,13 @@ struct RayHit {
     float fraction = 1.0f; // 0=始点、1=終点
 };
 
+struct WorldTriangle { 
+    DirectX::XMFLOAT3 v0, v1, v2; 
+};
+
 class PhysicsWorld {
 public:
-    void Initialize() { m_staticAABBs.clear(); }
+    void Initialize() { m_staticAABBs.clear(); m_terrain.clear(); }
     void AddStaticAABB(const DirectX::XMFLOAT3& min, const DirectX::XMFLOAT3& max);
 
     // 線分 Raycast（最短 t を返す）
@@ -2258,8 +2413,12 @@ public:
     // AABB 配列の const 参照（円 vs AABB の押し出しに使用）
     const std::vector<AABB>& StaticAABBs() const { return m_staticAABBs; }
 
+    void AddTerrainTriangles(const std::vector<WorldTriangle>& tris);
+    float SampleGroundHeight(float x, float z) const; // 垂直線と三角形の交点Yを返す（見つからなければ -INF を推奨）
+
 private:
     std::vector<AABB> m_staticAABBs;
+    std::vector<WorldTriangle> m_terrain; // ワールド三角形集合
 };
 
 
@@ -2614,7 +2773,6 @@ void ShaderProgram::Release()
 
 
 
-
 //Source/DirectX/ShaderProgram.h
 #pragma once
 #include <d3d11.h>
@@ -2763,7 +2921,6 @@ void SimpleHUD::RenderCentered(const std::wstring& text, float scale, bool bold)
     DeleteObject(hFont);
     ReleaseDC(m_hWnd, hdc);
 }
-
 
 
 
@@ -3099,6 +3256,7 @@ private:
 
 
 
+
 //Source/DirectX/TransformCB.cpp
 #include "Source/DirectX/TransformCB.h"
 //==================================================
@@ -3177,7 +3335,6 @@ private:
     };
     ID3D11Buffer* m_cb = nullptr;
 };
-
 
 
 
